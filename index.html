@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MASTERMIND — コアプロトタイプ</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="top-bar">
+        <div class="title-group">
+          <h1 class="app-title">MASTERMIND</h1>
+          <span id="rule-summary" class="rule-pill"></span>
+        </div>
+        <div class="header-actions">
+          <button id="btn-open-settings" class="btn btn-secondary" type="button">設定</button>
+          <button id="btn-open-stats" class="btn btn-secondary" type="button">戦績</button>
+          <button id="btn-new-game" class="btn btn-primary" type="button">新規</button>
+        </div>
+      </header>
+
+      <section class="assist-bar" aria-label="補助機能">
+        <div class="assist-top-row">
+          <div class="assist-toggles">
+            <label class="toggle-chip">
+              <input id="toggle-candidates" type="checkbox" />
+              <span>候補数</span>
+            </label>
+            <label class="toggle-chip">
+              <input id="toggle-hints" type="checkbox" />
+              <span>ヒント</span>
+            </label>
+          </div>
+          <div id="candidate-readout" class="candidate-readout"></div>
+        </div>
+
+        <div id="hint-controls" class="hint-controls">
+          <button id="btn-hint-optimal" class="btn btn-outline btn-sm" type="button">おすすめ手</button>
+          <button id="btn-hint-reveal" class="btn btn-outline btn-sm" type="button">1桁開示</button>
+          <span id="hint-usage-badge" class="hint-usage-badge"></span>
+        </div>
+
+        <div id="hint-card" class="hint-card" hidden>
+          <div class="hint-card-body">
+            <span id="hint-reason" class="hint-reason"></span>
+            <div id="hint-preview" class="hint-preview"></div>
+          </div>
+          <button id="btn-apply-hint" class="btn btn-primary btn-sm" type="button">入力へ反映</button>
+        </div>
+      </section>
+
+      <section id="secret-row" class="secret-bar" aria-label="秘密コード"></section>
+
+      <main class="board-area" aria-label="推理履歴">
+        <div class="board-status-row">
+          <span id="attempt-counter" class="mono-text"></span>
+          <span class="board-legend">● Hit（位置と色） / ○ Blow（色のみ）</span>
+        </div>
+        <div id="history-list" class="history-list"></div>
+      </main>
+
+      <section id="error-banner" class="error-banner" role="alert" hidden></section>
+
+      <footer class="input-dock" aria-label="入力パネル">
+        <div id="active-row" class="active-row"></div>
+        <div id="color-palette" class="color-palette"></div>
+        <div class="control-actions">
+          <button id="btn-backspace" class="btn btn-secondary" type="button">戻す</button>
+          <button id="btn-clear" class="btn btn-secondary" type="button">クリア</button>
+          <button id="btn-copy-last" class="btn btn-secondary" type="button">前回コピー</button>
+          <button id="btn-submit" class="btn btn-primary" type="button">決定</button>
+          <button id="btn-give-up" class="btn btn-danger-outline" type="button">降参</button>
+        </div>
+      </footer>
+    </div>
+
+    <div id="modal-settings" class="modal-backdrop" hidden>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-header">
+          <h2 id="settings-title" class="modal-title">ルール設定</h2>
+          <button id="btn-settings-close" class="btn btn-secondary btn-sm" type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-section">
+            <div class="section-label">難易度プリセット</div>
+            <div id="preset-buttons" class="preset-grid"></div>
+          </div>
+          <div class="settings-section">
+            <div class="section-label">カスタム設定</div>
+            <div class="form-grid">
+              <label class="form-row">
+                <span>桁数</span>
+                <div class="stepper">
+                  <input id="cfg-length" type="range" min="3" max="6" step="1" />
+                  <span id="cfg-length-val" class="mono-text val-badge"></span>
+                </div>
+              </label>
+              <label class="form-row">
+                <span>色数</span>
+                <div class="stepper">
+                  <input id="cfg-colors" type="range" min="4" max="10" step="1" />
+                  <span id="cfg-colors-val" class="mono-text val-badge"></span>
+                </div>
+              </label>
+              <label class="form-row form-row-check">
+                <span>同じ色の重複を許す</span>
+                <input id="cfg-duplicates" type="checkbox" />
+              </label>
+              <label class="form-row">
+                <span>最大回数</span>
+                <div class="stepper">
+                  <input id="cfg-attempts" type="range" min="4" max="15" step="1" />
+                  <span id="cfg-attempts-val" class="mono-text val-badge"></span>
+                </div>
+              </label>
+            </div>
+            <div id="settings-total-space" class="settings-preview"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-settings-cancel" class="btn btn-secondary" type="button">キャンセル</button>
+          <button id="btn-settings-apply" class="btn btn-primary" type="button">適用して新規開始</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-stats" class="modal-backdrop" hidden>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+        <div class="modal-header">
+          <h2 id="stats-title" class="modal-title">戦績・記録</h2>
+          <button id="btn-stats-close" class="btn btn-secondary btn-sm" type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="stats-tabs" class="stats-tabs"></div>
+          <div id="stats-kpis" class="stats-kpis"></div>
+          <div class="settings-section">
+            <div class="section-label">クリア手数分布</div>
+            <div id="stats-distribution" class="stats-dist"></div>
+          </div>
+          <div class="settings-section">
+            <div class="section-label">最近の対局（最大20件）</div>
+            <div id="stats-recent" class="stats-recent"></div>
+          </div>
+        </div>
+        <div class="modal-footer modal-footer-between">
+          <button id="btn-stats-reset" class="btn btn-danger-outline" type="button">戦績リセット</button>
+          <button id="btn-stats-done" class="btn btn-primary" type="button">閉じる</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
