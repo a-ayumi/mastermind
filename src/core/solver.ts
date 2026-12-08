@@ -1,5 +1,7 @@
-import { countTotalSearchSpace, decodeCode, evaluateGuess } from './evaluator.ts'
+import { countTotalSearchSpace, decodeCode, encodeCode, evaluateGuess } from './evaluator.ts'
+import type { FeedbackVisibility } from './traps.ts'
 import type {
+  AiLevel,
   CandidateStats,
   Code,
   ColorId,
@@ -15,6 +17,18 @@ export const FULL_MINIMAX_SPACE_LIMIT = 1_500
 export const FULL_MINIMAX_CANDIDATE_LIMIT = 300
 export const MAX_GUESS_PROBES = 180
 export const MAX_EVAL_TARGETS = 360
+export const SMART_AI_PROBES = 45
+export const SMART_AI_TARGETS = 120
+
+export interface ExcludedCell {
+  readonly slotIndex: number
+  readonly colorId: ColorId
+}
+
+export interface ApplyGuessOptions {
+  readonly visibility?: FeedbackVisibility
+  readonly excludedCells?: readonly ExcludedCell[]
+}
 
 function fastFeedbackKey(
   secretBuf: Uint8Array,
@@ -57,6 +71,37 @@ function decodeIntoUint8(encoded: number, len: number, base: number, out: Uint8A
     out[i] = value % base
     value = Math.trunc(value / base)
   }
+}
+
+function hasLockedColorInBuf(
+  buf: Uint8Array,
+  len: number,
+  lockedSet: ReadonlySet<ColorId>,
+): boolean {
+  if (lockedSet.size === 0) return false
+  for (let i = 0; i < len; i++) {
+    if (lockedSet.has(buf[i])) return true
+  }
+  return false
+}
+
+function filterOutLocked(
+  arr: Int32Array,
+  len: number,
+  base: number,
+  lockedSet: ReadonlySet<ColorId>,
+): Int32Array {
+  if (lockedSet.size === 0) return arr
+  const out = new Int32Array(arr.length)
+  const buf = new Uint8Array(len)
+  let writeIdx = 0
+  for (let i = 0; i < arr.length; i++) {
+    decodeIntoUint8(arr[i], len, base, buf)
+    if (!hasLockedColorInBuf(buf, len, lockedSet)) {
+      out[writeIdx++] = arr[i]
+    }
+  }
+  return writeIdx === arr.length ? out : out.slice(0, writeIdx)
 }
 
 function enumerateSpace(
@@ -137,14 +182,32 @@ export class CandidateTracker {
     return this.candidates
   }
 
-  applyGuess(guess: Code, feedback: Feedback): CandidateStats {
+  applyGuess(
+    guess: Code,
+    feedback: Feedback,
+    options?: ApplyGuessOptions,
+  ): CandidateStats {
     if (!this.exact) {
       this.remainingCount = null
       return this.getStats()
     }
 
+    const visibility = options?.visibility ?? 'normal'
+    const excludedCells = options?.excludedCells ?? []
+
+    if (
+      this.candidates === null &&
+      visibility === 'blackout' &&
+      excludedCells.length === 0
+    ) {
+      return this.getStats()
+    }
+
     const { codeLength: len, colorCount: base } = this.config
-    const targetKey = feedback.hits * (len + 1) + feedback.blows
+    const stride = len + 1
+    const targetKey = feedback.hits * stride + feedback.blows
+    const targetTotal = feedback.hits + feedback.blows
+
     const guessBuf = new Uint8Array(len)
     for (let i = 0; i < len; i++) {
       guessBuf[i] = guess[i]
@@ -152,19 +215,43 @@ export class CandidateTracker {
     const secretFreq = new Uint8Array(base)
     const guessFreq = new Uint8Array(base)
 
+    const passesExcluded = (buf: Uint8Array): boolean => {
+      for (let i = 0; i < excludedCells.length; i++) {
+        const ex = excludedCells[i]
+        if (buf[ex.slotIndex] === ex.colorId) return false
+      }
+      return true
+    }
+
+    const matchesFast = (buf: Uint8Array): boolean => {
+      if (!passesExcluded(buf)) return false
+      if (visibility === 'blackout') return true
+      const key = fastFeedbackKey(buf, guessBuf, len, base, secretFreq, guessFreq)
+      if (visibility === 'normal') return key === targetKey
+      const hits = Math.trunc(key / stride)
+      const blows = key % stride
+      return hits + blows === targetTotal
+    }
+
+    const matchesCustom = (codeArr: ColorId[], buf: Uint8Array): boolean => {
+      if (!passesExcluded(buf)) return false
+      if (visibility === 'blackout') return true
+      const fb = this.customEvaluator!(codeArr, guess)
+      if (visibility === 'normal') {
+        return fb.hits === feedback.hits && fb.blows === feedback.blows
+      }
+      return fb.hits + fb.blows === targetTotal
+    }
+
     if (this.candidates === null) {
       if (this.customEvaluator) {
-        const evalFn = this.customEvaluator
         const codeArr: ColorId[] = new Array(len)
         this.candidates = enumerateSpace(this.config, (buf) => {
           for (let i = 0; i < len; i++) codeArr[i] = buf[i]
-          const fb = evalFn(codeArr, guess)
-          return fb.hits === feedback.hits && fb.blows === feedback.blows
+          return matchesCustom(codeArr, buf)
         })
       } else {
-        this.candidates = enumerateSpace(this.config, (buf) => {
-          return fastFeedbackKey(buf, guessBuf, len, base, secretFreq, guessFreq) === targetKey
-        })
+        this.candidates = enumerateSpace(this.config, (buf) => matchesFast(buf))
       }
       this.remainingCount = this.candidates.length
       return this.getStats()
@@ -175,13 +262,13 @@ export class CandidateTracker {
     let writeIdx = 0
 
     if (this.customEvaluator) {
-      const evalFn = this.customEvaluator
       const codeArr: ColorId[] = new Array(len)
+      const buf = new Uint8Array(len)
       for (let idx = 0; idx < current.length; idx++) {
         const encoded = current[idx]
         decodeCode(encoded, len, base, codeArr)
-        const fb = evalFn(codeArr, guess)
-        if (fb.hits === feedback.hits && fb.blows === feedback.blows) {
+        for (let i = 0; i < len; i++) buf[i] = codeArr[i]
+        if (matchesCustom(codeArr, buf)) {
           next[writeIdx++] = encoded
         }
       }
@@ -190,7 +277,7 @@ export class CandidateTracker {
       for (let idx = 0; idx < current.length; idx++) {
         const encoded = current[idx]
         decodeIntoUint8(encoded, len, base, secretBuf)
-        if (fastFeedbackKey(secretBuf, guessBuf, len, base, secretFreq, guessFreq) === targetKey) {
+        if (matchesFast(secretBuf)) {
           next[writeIdx++] = encoded
         }
       }
@@ -202,17 +289,96 @@ export class CandidateTracker {
   }
 }
 
-function buildOpeningGuess(config: GameConfig): ColorId[] {
+function getUnlockedColors(colorCount: number, lockedColors: readonly ColorId[]): ColorId[] {
+  const lockedSet = new Set(lockedColors)
+  const unlocked: ColorId[] = []
+  for (let c = 0; c < colorCount; c++) {
+    if (!lockedSet.has(c)) unlocked.push(c)
+  }
+  return unlocked
+}
+
+function buildOpeningGuess(
+  config: GameConfig,
+  lockedColors: readonly ColorId[] = [],
+): ColorId[] {
   const { codeLength, colorCount, allowDuplicates } = config
+  const unlocked = getUnlockedColors(colorCount, lockedColors)
+  const pool = unlocked.length > 0 ? unlocked : [0]
   const guess: ColorId[] = new Array(codeLength)
+
   if (!allowDuplicates) {
     for (let i = 0; i < codeLength; i++) {
-      guess[i] = i % colorCount
+      guess[i] = pool[i % pool.length]
     }
     return guess
   }
   for (let i = 0; i < codeLength; i++) {
-    guess[i] = Math.floor(i / 2) % colorCount
+    guess[i] = pool[Math.floor(i / 2) % pool.length]
+  }
+  return guess
+}
+
+export function buildValidFallbackGuess(
+  config: GameConfig,
+  lockedColors: readonly ColorId[],
+  rng: () => number,
+): ColorId[] {
+  const { codeLength, colorCount, allowDuplicates } = config
+  const unlocked = getUnlockedColors(colorCount, lockedColors)
+  const pool = unlocked.length > 0 ? [...unlocked] : [0]
+
+  if (allowDuplicates) {
+    const out: ColorId[] = new Array(codeLength)
+    for (let i = 0; i < codeLength; i++) {
+      out[i] = pool[Math.floor(rng() * pool.length)]
+    }
+    return out
+  }
+
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    const tmp = pool[i]
+    pool[i] = pool[j]
+    pool[j] = tmp
+  }
+  const out: ColorId[] = new Array(codeLength)
+  for (let i = 0; i < codeLength; i++) {
+    out[i] = pool[i % pool.length]
+  }
+  return out
+}
+
+function buildRandomizedOpening(
+  config: GameConfig,
+  lockedColors: readonly ColorId[],
+  rng: () => number,
+): ColorId[] {
+  const unlocked = getUnlockedColors(config.colorCount, lockedColors)
+  for (let i = unlocked.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    const tmp = unlocked[i]
+    unlocked[i] = unlocked[j]
+    unlocked[j] = tmp
+  }
+
+  const { codeLength, allowDuplicates } = config
+  const guess: ColorId[] = new Array(codeLength)
+  if (!allowDuplicates) {
+    for (let i = 0; i < codeLength; i++) {
+      guess[i] = unlocked[i % unlocked.length]
+    }
+    return guess
+  }
+
+  for (let i = 0; i < codeLength; i++) {
+    guess[i] = unlocked[Math.floor(i / 2) % unlocked.length]
+  }
+  for (let i = guess.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    const tmp = guess[i]
+    guess[i] = guess[j]
+    guess[j] = tmp
   }
   return guess
 }
@@ -227,84 +393,93 @@ function sampleInt32Array(arr: Int32Array, limit: number): Int32Array {
   return out
 }
 
+function buildUnlockedFallbackProbes(
+  config: GameConfig,
+  lockedColors: readonly ColorId[],
+  limit: number,
+): Int32Array {
+  const totalSpace = countTotalSearchSpace(config)
+  const { codeLength: len, colorCount: base } = config
+  const lockedSet = new Set(lockedColors)
+
+  if (totalSpace <= 12_000) {
+    const filtered = enumerateSpace(config, (buf) => !hasLockedColorInBuf(buf, len, lockedSet))
+    return sampleInt32Array(filtered, limit)
+  }
+
+  const seen = new Set<number>()
+  const out: number[] = []
+  let state = 1337
+  const deterministicRng = () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+
+  for (let attempt = 0; attempt < limit * 4 && out.length < limit; attempt++) {
+    const g = buildValidFallbackGuess(config, lockedColors, deterministicRng)
+    const enc = encodeCode(g, base)
+    if (!seen.has(enc)) {
+      seen.add(enc)
+      out.push(enc)
+    }
+  }
+  return Int32Array.from(out)
+}
+
 function buildProbeSet(
   config: GameConfig,
   candidates: Int32Array,
   fullMinimax: boolean,
+  lockedColors: readonly ColorId[],
+  probeLimit: number,
 ): Int32Array {
+  const lockedSet = new Set(lockedColors)
+  const { codeLength: len, colorCount: base } = config
+
   if (fullMinimax) {
-    return enumerateSpace(config)
+    const allUnlocked = enumerateSpace(config, (buf) => !hasLockedColorInBuf(buf, len, lockedSet))
+    if (allUnlocked.length > 0) return allUnlocked
   }
 
-  if (candidates.length <= MAX_GUESS_PROBES) {
-    return candidates
+  const unlockedCandidates = filterOutLocked(candidates, len, base, lockedSet)
+  if (unlockedCandidates.length > 0) {
+    return sampleInt32Array(unlockedCandidates, probeLimit)
   }
 
-  return sampleInt32Array(candidates, MAX_GUESS_PROBES)
+  return buildUnlockedFallbackProbes(config, lockedColors, probeLimit)
 }
 
-export function suggestOptimalGuess(
+function selectMinimaxGuess(
   config: GameConfig,
-  history: readonly GuessEntry[],
-  tracker: CandidateTracker,
-): HintResult | null {
-  if (!tracker.isExact()) {
-    return null
-  }
-
-  if (history.length === 0) {
-    const opening = buildOpeningGuess(config)
-    return {
-      kind: 'optimal-guess',
-      guess: opening,
-      isCertain: false,
-      worstCaseRemaining: null,
-      expectedRemaining: null,
-      reason: '初手の定石（情報量を最大化する組み合わせ）です',
-    }
-  }
-
-  const candidates = tracker.getCandidates()
-  if (!candidates || candidates.length === 0) {
-    return null
-  }
-
+  candidates: Int32Array,
+  probes: Int32Array,
+  targetsLimit: number,
+  rng?: () => number,
+): {
+  guess: ColorId[]
+  worstCaseRemaining: number | null
+  expectedRemaining: number | null
+  exactEval: boolean
+} {
   const { codeLength: len, colorCount: base } = config
-  const totalSpace = countTotalSearchSpace(config)
-
-  if (candidates.length === 1) {
-    return {
-      kind: 'optimal-guess',
-      guess: decodeCode(candidates[0], len, base),
-      isCertain: true,
-      worstCaseRemaining: 1,
-      expectedRemaining: 1,
-      reason: '候補が1通りに確定しました',
-    }
-  }
-
-  if (candidates.length === 2) {
-    return {
-      kind: 'optimal-guess',
-      guess: decodeCode(candidates[0], len, base),
-      isCertain: false,
-      worstCaseRemaining: 1,
-      expectedRemaining: 1,
-      reason: '残り2通りのうち1つです（外れても次で確定します）',
-    }
-  }
-
-  const fullMinimax =
-    totalSpace <= FULL_MINIMAX_SPACE_LIMIT &&
-    candidates.length <= FULL_MINIMAX_CANDIDATE_LIMIT
-
-  const probes = buildProbeSet(config, candidates, fullMinimax)
-  const targets = sampleInt32Array(candidates, MAX_EVAL_TARGETS)
+  const targets = sampleInt32Array(candidates, targetsLimit)
   const exactEval = targets.length === candidates.length
 
   const candidateSet = new Set<number>()
   for (let i = 0; i < candidates.length; i++) {
     candidateSet.add(candidates[i])
+  }
+
+  const orderedProbes = rng ? probes.slice() : probes
+  if (rng) {
+    for (let i = orderedProbes.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1))
+      const tmp = orderedProbes[i]
+      orderedProbes[i] = orderedProbes[j]
+      orderedProbes[j] = tmp
+    }
   }
 
   const targetBufs = new Uint8Array(targets.length * len)
@@ -321,13 +496,13 @@ export function suggestOptimalGuess(
   const secretFreq = new Uint8Array(base)
   const guessFreq = new Uint8Array(base)
 
-  let bestEncoded = candidates[0]
+  let bestEncoded = orderedProbes[0]
   let bestWorst = Number.POSITIVE_INFINITY
   let bestSumSq = Number.POSITIVE_INFINITY
   let bestIsCandidate = false
 
-  for (let p = 0; p < probes.length; p++) {
-    const probeEncoded = probes[p]
+  for (let p = 0; p < orderedProbes.length; p++) {
+    const probeEncoded = orderedProbes[p]
     decodeIntoUint8(probeEncoded, len, base, probeBuf)
     buckets.fill(0)
 
@@ -365,19 +540,169 @@ export function suggestOptimalGuess(
   }
 
   const expected = exactEval ? Math.round((bestSumSq / targets.length) * 100) / 100 : null
+  return {
+    guess: decodeCode(bestEncoded, len, base),
+    worstCaseRemaining: exactEval ? bestWorst : null,
+    expectedRemaining: expected,
+    exactEval,
+  }
+}
+
+export function suggestOptimalGuess(
+  config: GameConfig,
+  history: readonly GuessEntry[],
+  tracker: CandidateTracker,
+  lockedColors: readonly ColorId[] = [],
+): HintResult | null {
+  if (!tracker.isExact()) {
+    return null
+  }
+
+  if (history.length === 0) {
+    const opening = buildOpeningGuess(config, lockedColors)
+    return {
+      kind: 'optimal-guess',
+      guess: opening,
+      isCertain: false,
+      worstCaseRemaining: null,
+      expectedRemaining: null,
+      reason: '初手の定石（情報量を最大化する組み合わせ）です',
+    }
+  }
+
+  const candidates = tracker.getCandidates()
+  if (!candidates || candidates.length === 0) {
+    return null
+  }
+
+  const { codeLength: len, colorCount: base } = config
+  const lockedSet = new Set(lockedColors)
+  const unlockedCandidates = filterOutLocked(candidates, len, base, lockedSet)
+
+  if (candidates.length === 1) {
+    if (unlockedCandidates.length === 1) {
+      return {
+        kind: 'optimal-guess',
+        guess: decodeCode(candidates[0], len, base),
+        isCertain: true,
+        worstCaseRemaining: 1,
+        expectedRemaining: 1,
+        reason: '候補が1通りに確定しました',
+      }
+    }
+    const fallbackProbes = buildUnlockedFallbackProbes(config, lockedColors, 1)
+    return {
+      kind: 'optimal-guess',
+      guess: decodeCode(fallbackProbes[0], len, base),
+      isCertain: false,
+      worstCaseRemaining: 1,
+      expectedRemaining: 1,
+      reason: '正解候補の色が封印中のため、封印解除待ちの手を提案します',
+    }
+  }
+
+  if (candidates.length === 2 && unlockedCandidates.length > 0) {
+    return {
+      kind: 'optimal-guess',
+      guess: decodeCode(unlockedCandidates[0], len, base),
+      isCertain: false,
+      worstCaseRemaining: 1,
+      expectedRemaining: 1,
+      reason: '残り2通りのうち選択可能な1つです（外れても次で確定）',
+    }
+  }
+
+  const totalSpace = countTotalSearchSpace(config)
+  const fullMinimax =
+    totalSpace <= FULL_MINIMAX_SPACE_LIMIT &&
+    candidates.length <= FULL_MINIMAX_CANDIDATE_LIMIT
+
+  const probes = buildProbeSet(
+    config,
+    candidates,
+    fullMinimax,
+    lockedColors,
+    MAX_GUESS_PROBES,
+  )
+  const best = selectMinimaxGuess(config, candidates, probes, MAX_EVAL_TARGETS)
 
   return {
     kind: 'optimal-guess',
-    guess: decodeCode(bestEncoded, len, base),
+    guess: best.guess,
     isCertain: false,
-    worstCaseRemaining: exactEval ? bestWorst : null,
-    expectedRemaining: expected,
-    reason: fullMinimax
-      ? `最悪ケースでも残り${bestWorst}通りに絞り込めます`
-      : exactEval
-        ? `残り${candidates.length}通りから最も情報量の多い手を選びました（最悪${bestWorst}通り）`
+    worstCaseRemaining: best.worstCaseRemaining,
+    expectedRemaining: best.expectedRemaining,
+    reason: fullMinimax && best.worstCaseRemaining !== null
+      ? `最悪ケースでも残り${best.worstCaseRemaining}通りに絞り込めます`
+      : best.exactEval && best.worstCaseRemaining !== null
+        ? `残り${candidates.length}通りから最も情報量の多い手を選びました（最悪${best.worstCaseRemaining}通り）`
         : `残り${candidates.length}通りからサンプリング評価で効率的な手を選びました`,
   }
+}
+
+export function chooseAiGuess(
+  config: GameConfig,
+  history: readonly GuessEntry[],
+  tracker: CandidateTracker,
+  aiLevel: AiLevel,
+  lockedColors: readonly ColorId[],
+  rng: () => number,
+): ColorId[] {
+  if (history.length === 0) {
+    if (aiLevel === 'casual') {
+      return buildValidFallbackGuess(config, lockedColors, rng)
+    }
+    return buildRandomizedOpening(config, lockedColors, rng)
+  }
+
+  if (!tracker.isExact()) {
+    return buildValidFallbackGuess(config, lockedColors, rng)
+  }
+
+  const candidates = tracker.getCandidates()
+  if (!candidates || candidates.length === 0) {
+    return buildValidFallbackGuess(config, lockedColors, rng)
+  }
+
+  const { codeLength: len, colorCount: base } = config
+  const lockedSet = new Set(lockedColors)
+  const unlockedCandidates = filterOutLocked(candidates, len, base, lockedSet)
+
+  if (aiLevel === 'casual') {
+    if (unlockedCandidates.length > 0) {
+      const idx = Math.floor(rng() * unlockedCandidates.length)
+      return decodeCode(unlockedCandidates[idx], len, base)
+    }
+    return buildValidFallbackGuess(config, lockedColors, rng)
+  }
+
+  if (candidates.length === 1 && unlockedCandidates.length === 1) {
+    return decodeCode(unlockedCandidates[0], len, base)
+  }
+
+  if (aiLevel === 'smart') {
+    const probes = buildProbeSet(config, candidates, false, lockedColors, SMART_AI_PROBES)
+    if (probes.length === 0) {
+      return buildValidFallbackGuess(config, lockedColors, rng)
+    }
+    return selectMinimaxGuess(config, candidates, probes, SMART_AI_TARGETS, rng).guess
+  }
+
+  const totalSpace = countTotalSearchSpace(config)
+  const fullMinimax =
+    totalSpace <= FULL_MINIMAX_SPACE_LIMIT &&
+    candidates.length <= FULL_MINIMAX_CANDIDATE_LIMIT
+  const probes = buildProbeSet(
+    config,
+    candidates,
+    fullMinimax,
+    lockedColors,
+    MAX_GUESS_PROBES,
+  )
+  if (probes.length === 0) {
+    return buildValidFallbackGuess(config, lockedColors, rng)
+  }
+  return selectMinimaxGuess(config, candidates, probes, MAX_EVAL_TARGETS, rng).guess
 }
 
 export function createRevealHint(

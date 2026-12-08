@@ -61,11 +61,13 @@ export function generateSecret(config: GameConfig, rng: () => number = Math.rand
 export function validateGuess(
   guess: readonly (ColorId | null)[],
   config: GameConfig,
+  lockedColors: readonly ColorId[] = [],
 ): { valid: boolean; reason?: string } {
   if (guess.length !== config.codeLength) {
     return { valid: false, reason: `${config.codeLength}桁すべて選択してください` }
   }
 
+  const lockedSet = lockedColors.length > 0 ? new Set(lockedColors) : null
   const seen = new Set<ColorId>()
   for (let i = 0; i < guess.length; i++) {
     const color = guess[i]
@@ -74,6 +76,9 @@ export function validateGuess(
     }
     if (color < 0 || color >= config.colorCount) {
       return { valid: false, reason: '選択できない色が含まれています' }
+    }
+    if (lockedSet && lockedSet.has(color)) {
+      return { valid: false, reason: `色「${color + 1}」は封印中のためこのターン使えません` }
     }
     if (!config.allowDuplicates) {
       if (seen.has(color)) {

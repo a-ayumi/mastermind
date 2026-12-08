@@ -19,9 +19,14 @@ export {
   FULL_MINIMAX_SPACE_LIMIT,
   MAX_EVAL_TARGETS,
   MAX_GUESS_PROBES,
+  SMART_AI_PROBES,
+  SMART_AI_TARGETS,
+  buildValidFallbackGuess,
+  chooseAiGuess,
   createRevealHint,
   suggestOptimalGuess,
 } from './solver.ts'
+export type { ApplyGuessOptions, ExcludedCell } from './solver.ts'
 
 export {
   MAX_RECENT_HISTORY,
@@ -42,16 +47,38 @@ export {
 export type { StorageLike } from './storage.ts'
 
 export {
+  TRAP_CATALOG,
+  TRAP_TYPES,
+  canApplyColorLock,
+  generateCpuTraps,
+  resolveTrapsForGuess,
+  validateTrapPlacement,
+} from './traps.ts'
+export type {
+  FeedbackVisibility,
+  TrapCard,
+  TrapDefinition,
+  TrapResolutionResult,
+  TrapType,
+  TriggeredTrapEvent,
+} from './traps.ts'
+
+export {
   CONFIG_LIMITS,
+  DEFAULT_AI_LEVEL,
   DEFAULT_ASSIST,
   DEFAULT_CONFIG,
+  DEFAULT_ROLE,
   PRESETS,
   PRESET_ORDER,
   detectPresetId,
+  isAiLevel,
+  isGameRole,
   normalizeAssist,
   normalizeConfig,
 } from './types.ts'
 export type {
+  AiLevel,
   AssistSettings,
   BucketStats,
   CandidateStats,
@@ -59,6 +86,8 @@ export type {
   ColorId,
   Feedback,
   GameConfig,
+  GamePhase,
+  GameRole,
   GameState,
   GameStatus,
   GameSummary,

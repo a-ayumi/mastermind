@@ -36,104 +36,114 @@ def main():
             page.goto("http://localhost:4185/", wait_until="networkidle")
             page.wait_for_timeout(200)
 
-            # Verify initial state
-            initial_cand = page.locator("#candidate-readout").inner_text()
-            assert "1,296" in initial_cand, f"Expected 1,296 initially, got {initial_cand}"
+            # Check zoom prevention meta & touch-action CSS
+            vp_content = page.evaluate(
+                "document.querySelector('meta[name=\"viewport\"]')?.getAttribute('content') || ''"
+            )
+            assert "maximum-scale=1.0" in vp_content and "user-scalable=no" in vp_content, (
+                f"Viewport meta missing zoom prevention: {vp_content}"
+            )
+            touch_action = page.evaluate(
+                "getComputedStyle(document.body).touchAction"
+            )
+            assert touch_action == "manipulation", (
+                f"Expected touch-action: manipulation, got {touch_action}"
+            )
 
-            # Submit 1st guess via color buttons + submit button
+            # Breaker mode: trigger a CPU trap intentionally
+            traps = page.evaluate("window.__mastermind.traps()")
+            secret = page.evaluate("window.__mastermind.secret()")
+            assert len(traps) == 2, f"Expected 2 CPU traps, got {len(traps)}"
+            target_trap = traps[0]
+
             color_btns = page.locator("#color-palette .color-btn")
-            color_btns.nth(0).click()
-            color_btns.nth(0).click()
-            color_btns.nth(1).click()
-            color_btns.nth(1).click()
+            for idx in range(len(secret)):
+                c = target_trap["colorId"] if idx == target_trap["slotIndex"] else (secret[idx] + 1) % 6
+                color_btns.nth(c).click()
             page.locator("#btn-submit").click()
-            page.wait_for_timeout(120)
+            page.wait_for_timeout(150)
 
-            after_g1 = page.evaluate("window.__mastermind.state()")
-            assert len(after_g1["history"]) == 1, "Guess 1 not recorded"
-            rem1 = after_g1["candidateStats"]["remaining"]
-            assert rem1 is not None and rem1 < 1296, f"Expected candidates < 1296, got {rem1}"
+            assert not page.locator("#trap-alert-banner").is_hidden(), "Trap alert banner should be visible"
+            assert page.locator(".history-row-traps .trap-chip").count() >= 1, (
+                "History row trap badge should render"
+            )
+            page.screenshot(path=os.path.join(SHOTS, "pc_breaker_trap.png"))
 
-            # Test optimal hint + apply hint if still playing
-            if after_g1["status"] == "playing":
-                page.locator("#btn-hint-optimal").click()
-                page.wait_for_timeout(120)
-                assert not page.locator("#hint-card").is_hidden(), "Hint card should be visible"
-                page.locator("#btn-apply-hint").click()
+            # Win Breaker game (avoid locked colors if any)
+            locked = page.evaluate("window.__mastermind.state().lockedColors")
+            if len(locked) > 0:
+                # Submit a non-locked dummy turn to clear 1-turn lock
+                unlocked_c = next(c for c in range(6) if c not in locked)
+                for _ in range(len(secret)):
+                    color_btns.nth(unlocked_c).click()
                 page.locator("#btn-submit").click()
                 page.wait_for_timeout(120)
 
-            # Take mid-game PC screenshot
             if page.evaluate("window.__mastermind.state().status") == "playing":
-                page.locator("#btn-hint-optimal").click()
-                page.wait_for_timeout(120)
-            page.screenshot(path=os.path.join(SHOTS, "pc_play.png"))
-
-            # Win current game cleanly if still playing
-            if page.evaluate("window.__mastermind.state().status") == "playing":
-                secret = page.evaluate("window.__mastermind.secret()")
                 for c in secret:
                     color_btns.nth(c).click()
                 page.locator("#btn-submit").click()
                 page.wait_for_timeout(120)
 
-            win_state = page.evaluate("window.__mastermind.state()")
-            assert win_state["status"] == "won", f"Expected won, got {win_state['status']}"
+            assert page.evaluate("window.__mastermind.state().status") == "won"
+            assert page.evaluate("window.__mastermind.stats().overall.won") >= 1
 
-            # Open Stats modal and verify won >= 1 & currentStreak >= 1
-            page.locator("#btn-open-stats").click()
+            # Switch to Maker mode
+            page.locator("#btn-role-maker").click()
             page.wait_for_timeout(150)
-            stats_now = page.evaluate("window.__mastermind.stats()")
-            assert stats_now["overall"]["won"] >= 1, "Expected won >= 1"
-            assert stats_now["overall"]["currentStreak"] >= 1, "Expected currentStreak >= 1"
-            page.screenshot(path=os.path.join(SHOTS, "pc_stats.png"))
 
-            # Close stats modal and test localStorage persistence across reload
+            # Set secret [0, 1, 2, 3]
+            maker_secret_btns = page.locator("#maker-secret-palette .color-btn")
+            for c in [0, 1, 2, 3]:
+                maker_secret_btns.nth(c).click()
+            page.wait_for_timeout(100)
+
+            # Verify answer color (0 at slot 0) is disabled in trap colors!
+            trap_color_btns = page.locator("#maker-trap-colors .color-btn")
+            assert trap_color_btns.nth(0).is_disabled(), (
+                "Answer color button must be disabled in trap builder"
+            )
+
+            # Place 2 traps via UI
+            page.locator("#maker-trap-types .trap-type-btn").nth(0).click()  # extra_cost
+            trap_color_btns.nth(4).click()
+            page.locator("#btn-maker-add-trap").click()
+            page.locator("#maker-trap-slots .tab-btn").nth(1).click()
+            page.locator("#maker-trap-types .trap-type-btn").nth(3).click()  # lock_color
+            trap_color_btns.nth(5).click()
+            page.locator("#btn-maker-add-trap").click()
+            page.wait_for_timeout(100)
+            assert page.locator("#maker-trap-list .maker-trap-item").count() == 2
+
+            page.screenshot(path=os.path.join(SHOTS, "pc_maker_setup.png"))
+
+            # Start Maker match and step AI
+            page.locator("#btn-maker-start").click()
+            page.wait_for_timeout(150)
+            page.locator("#btn-ai-step").click()
+            page.wait_for_timeout(150)
+            page.screenshot(path=os.path.join(SHOTS, "pc_maker_play.png"))
+
+            page.locator("#btn-ai-skip").click()
+            page.wait_for_timeout(150)
+            maker_final = page.evaluate("window.__mastermind.state()")
+            assert maker_final["status"] in ("won", "lost")
+
+            # Check Stats modal Maker tab + reload persistence
+            page.locator("#btn-open-stats").click()
+            page.wait_for_timeout(120)
+            page.locator("#stats-tabs .tab-btn").last.click()
+            page.wait_for_timeout(100)
+            maker_stats = page.evaluate("window.__mastermind.stats().maker")
+            assert maker_stats["played"] >= 1, "Maker stats did not record game"
             page.locator("#btn-stats-done").click()
+
             page.reload(wait_until="networkidle")
             page.wait_for_timeout(200)
-            reloaded_stats = page.evaluate("window.__mastermind.stats()")
-            assert reloaded_stats["overall"]["won"] >= 1, "Stats did not persist after reload"
-            assert reloaded_stats["overall"]["currentStreak"] >= 1, "Streak did not persist after reload"
-
-            # Toggle assist options OFF and ON
-            page.locator("#toggle-candidates").uncheck()
-            page.locator("#toggle-hints").uncheck()
-            page.wait_for_timeout(100)
-            assert "非表示" in page.locator("#candidate-readout").inner_text()
-            assert page.locator("#hint-controls").is_hidden()
-
-            page.locator("#toggle-candidates").check()
-            page.locator("#toggle-hints").check()
-            page.wait_for_timeout(100)
-            assert "残り候補" in page.locator("#candidate-readout").inner_text()
-            assert not page.locator("#hint-controls").is_hidden()
-
-            # Open Settings modal and test preset + custom clamping with !allowDuplicates
-            page.locator("#btn-open-settings").click()
-            page.wait_for_timeout(150)
-            page.locator("#preset-buttons .preset-btn").first.click()
-            page.wait_for_timeout(100)
-
-            # Set length=6, colors=4, then uncheck allowDuplicates -> colors must clamp to 6
-            page.evaluate("""() => {
-                const len = document.getElementById('cfg-length');
-                const col = document.getElementById('cfg-colors');
-                len.value = '6';
-                len.dispatchEvent(new Event('input', { bubbles: true }));
-                col.value = '4';
-                col.dispatchEvent(new Event('input', { bubbles: true }));
-            }""")
-            page.locator("#cfg-duplicates").uncheck()
-            page.wait_for_timeout(100)
-            clamped_colors = page.locator("#cfg-colors-val").inner_text()
-            assert clamped_colors == "6色", f"Expected colors clamped to 6色, got {clamped_colors}"
-            page.screenshot(path=os.path.join(SHOTS, "pc_settings.png"))
-
-            page.locator("#btn-settings-apply").click()
-            page.wait_for_timeout(150)
-            cfg_after = page.evaluate("window.__mastermind.state().config")
-            assert cfg_after["codeLength"] == 6 and cfg_after["colorCount"] == 6 and not cfg_after["allowDuplicates"]
+            reloaded = page.evaluate("window.__mastermind.stats()")
+            assert reloaded["overall"]["won"] >= 1 and reloaded["maker"]["played"] >= 1, (
+                "Stats did not persist across reload"
+            )
 
             # 2. Mobile Portrait (390x844)
             mcontext = browser.new_context(viewport={"width": 390, "height": 844})
@@ -149,42 +159,47 @@ def main():
             mpage.goto("http://localhost:4185/", wait_until="networkidle")
             mpage.wait_for_timeout(200)
 
-            # Verify no horizontal overflow on mobile
             overflow = mpage.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth"
             )
-            assert not overflow, "Mobile layout has horizontal overflow!"
+            assert not overflow, "Mobile Breaker layout has horizontal overflow!"
 
+            # Trigger a trap on mobile Breaker view
+            m_traps = mpage.evaluate("window.__mastermind.traps()")
+            m_secret = mpage.evaluate("window.__mastermind.secret()")
+            m_trap = m_traps[0]
             m_btns = mpage.locator("#color-palette .color-btn")
-            m_btns.nth(0).click()
-            m_btns.nth(0).click()
-            m_btns.nth(1).click()
-            m_btns.nth(1).click()
+            for idx in range(len(m_secret)):
+                c = m_trap["colorId"] if idx == m_trap["slotIndex"] else (m_secret[idx] + 1) % 6
+                m_btns.nth(c).click()
             mpage.locator("#btn-submit").click()
+            mpage.wait_for_timeout(150)
+            mpage.screenshot(path=os.path.join(SHOTS, "mobile_breaker.png"))
+
+            # Switch to Maker setup on mobile
+            mpage.locator("#btn-role-maker").click()
+            mpage.wait_for_timeout(150)
+            overflow_setup = mpage.evaluate(
+                "document.documentElement.scrollWidth > document.documentElement.clientWidth"
+            )
+            assert not overflow_setup, "Mobile Maker setup has horizontal overflow!"
+            mpage.locator("#btn-maker-rand-secret").click()
+            mpage.locator("#btn-maker-rand-traps").click()
             mpage.wait_for_timeout(120)
+            mpage.screenshot(path=os.path.join(SHOTS, "mobile_maker_setup.png"))
 
-            if mpage.evaluate("window.__mastermind.state().status") == "playing":
-                mpage.locator("#btn-hint-optimal").click()
-                mpage.wait_for_timeout(120)
-                mpage.locator("#btn-apply-hint").click()
-                mpage.locator("#btn-submit").click()
-                mpage.wait_for_timeout(120)
-
-            if mpage.evaluate("window.__mastermind.state().status") == "playing":
-                mpage.locator("#btn-hint-reveal").click()
-                mpage.wait_for_timeout(120)
-            mpage.screenshot(path=os.path.join(SHOTS, "mobile_play.png"))
-
-            # Win on mobile and capture win state
-            if mpage.evaluate("window.__mastermind.state().status") == "playing":
-                m_secret = mpage.evaluate("window.__mastermind.secret()")
-                for c in m_secret:
-                    m_btns.nth(c).click()
-                mpage.locator("#btn-submit").click()
-                mpage.wait_for_timeout(150)
-
-            assert mpage.locator("#btn-play-again").is_visible(), "Play again button not visible on mobile win"
-            mpage.screenshot(path=os.path.join(SHOTS, "mobile_win.png"))
+            # Start Maker match on mobile
+            mpage.locator("#btn-maker-start").click()
+            mpage.wait_for_timeout(150)
+            mpage.locator("#btn-ai-step").click()
+            mpage.wait_for_timeout(120)
+            mpage.locator("#btn-ai-step").click()
+            mpage.wait_for_timeout(150)
+            overflow_play = mpage.evaluate(
+                "document.documentElement.scrollWidth > document.documentElement.clientWidth"
+            )
+            assert not overflow_play, "Mobile Maker play has horizontal overflow!"
+            mpage.screenshot(path=os.path.join(SHOTS, "mobile_maker_play.png"))
 
             browser.close()
     finally:

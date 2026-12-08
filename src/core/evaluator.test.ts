@@ -77,8 +77,19 @@ describe('normalizeConfig', () => {
       colorCount: 6,
       allowDuplicates: true,
       maxAttempts: 10,
+      trapCount: 2,
     })
     expect(cfg.presetId).toBe('normal')
+
+    const customTrapCfg = normalizeConfig({
+      codeLength: 4,
+      colorCount: 6,
+      allowDuplicates: true,
+      maxAttempts: 10,
+      trapCount: 0,
+    })
+    expect(customTrapCfg.presetId).toBe('custom')
+    expect(customTrapCfg.trapCount).toBe(0)
   })
 })
 
@@ -96,9 +107,10 @@ describe('countTotalSearchSpace & code codec', () => {
     expect(decodeCode(encoded, 5, 8)).toEqual(code)
   })
 
-  it('validates incomplete and duplicate guesses properly', () => {
+  it('validates incomplete, duplicate, and locked-color guesses properly', () => {
     expect(validateGuess([0, 1, null], PRESETS.easy.config).valid).toBe(false)
     expect(validateGuess([0, 0, 1], PRESETS.easy.config).valid).toBe(false)
     expect(validateGuess([0, 1, 2], PRESETS.easy.config).valid).toBe(true)
+    expect(validateGuess([0, 1, 2], PRESETS.easy.config, [1]).valid).toBe(false)
   })
 })

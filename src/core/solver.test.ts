@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   CandidateTracker,
   PRESETS,
+  chooseAiGuess,
   createRevealHint,
   createRng,
   evaluateGuess,
   generateSecret,
   normalizeConfig,
   suggestOptimalGuess,
+  validateGuess,
 } from './index.ts'
 import type { GameConfig, GuessEntry } from './index.ts'
 
@@ -38,6 +40,9 @@ function simulateSolve(config: GameConfig, seed: number): {
       turn,
       guess: hint.guess,
       feedback,
+      feedbackVisibility: 'normal',
+      attemptCost: 1,
+      triggeredTraps: [],
       remainingAfter: stats.remaining,
     })
 
@@ -83,6 +88,62 @@ describe('solver simulations', () => {
       const { turns, maxHintMs } = simulateSolve(PRESETS.expert.config, 4000 + i * 71)
       expect(turns).toBeLessThanOrEqual(PRESETS.expert.config.maxAttempts)
       expect(maxHintMs).toBeLessThan(100)
+    }
+  })
+})
+
+describe('lockedColors & AI levels', () => {
+  it('never suggests or picks locked colors across casual, smart, and master AI', () => {
+    const config = PRESETS.normal.config
+    const secret = [0, 1, 2, 3]
+    for (const level of ['casual', 'smart', 'master'] as const) {
+      const tracker = new CandidateTracker(config)
+      const fb = evaluateGuess(secret, [0, 0, 1, 1])
+      tracker.applyGuess([0, 0, 1, 1], fb)
+      const history: GuessEntry[] = [
+        {
+          turn: 1,
+          guess: [0, 0, 1, 1],
+          feedback: fb,
+          feedbackVisibility: 'normal',
+          attemptCost: 1,
+          triggeredTraps: [],
+          remainingAfter: tracker.getStats().remaining,
+        },
+      ]
+      const rng = createRng(99)
+      const guess = chooseAiGuess(config, history, tracker, level, [0, 1], rng)
+      expect(validateGuess(guess, config, [0, 1]).valid).toBe(true)
+
+      const hint = suggestOptimalGuess(config, history, tracker, [0, 1])
+      expect(hint).not.toBeNull()
+      if (hint?.kind === 'optimal-guess') {
+        expect(validateGuess(hint.guess, config, [0, 1]).valid).toBe(true)
+      }
+    }
+  })
+
+  it('falls back cleanly when all remaining candidates contain a locked color', () => {
+    const config = PRESETS.normal.config
+    const secret = [0, 1, 2, 3]
+    const tracker = new CandidateTracker(config)
+    tracker.applyGuess(secret, { hits: 4, blows: 0 })
+    const history: GuessEntry[] = [
+      {
+        turn: 1,
+        guess: secret,
+        feedback: { hits: 4, blows: 0 },
+        feedbackVisibility: 'normal',
+        attemptCost: 1,
+        triggeredTraps: [],
+        remainingAfter: 1,
+      },
+    ]
+
+    const hint = suggestOptimalGuess(config, history, tracker, [0])
+    expect(hint?.kind).toBe('optimal-guess')
+    if (hint?.kind === 'optimal-guess') {
+      expect(validateGuess(hint.guess, config, [0]).valid).toBe(true)
     }
   })
 })

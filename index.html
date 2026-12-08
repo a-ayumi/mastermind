@@ -2,7 +2,10 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
     <title>MASTERMIND — コアプロトタイプ</title>
   </head>
   <body>
@@ -19,7 +22,12 @@
         </div>
       </header>
 
-      <section class="assist-bar" aria-label="補助機能">
+      <nav class="role-bar" aria-label="モード切替">
+        <button id="btn-role-breaker" class="role-tab" type="button">当てる側（解読）</button>
+        <button id="btn-role-maker" class="role-tab" type="button">当てられる側（出題）</button>
+      </nav>
+
+      <section id="assist-bar" class="assist-bar" aria-label="補助機能">
         <div class="assist-top-row">
           <div class="assist-toggles">
             <label class="toggle-chip">
@@ -49,19 +57,79 @@
         </div>
       </section>
 
+      <section id="trap-status-bar" class="trap-status-bar" aria-label="トラップ状況"></section>
+      <section id="trap-alert-banner" class="trap-alert-banner" role="status" hidden></section>
       <section id="secret-row" class="secret-bar" aria-label="秘密コード"></section>
 
-      <main class="board-area" aria-label="推理履歴">
+      <main id="board-area" class="board-area" aria-label="推理履歴">
         <div class="board-status-row">
           <span id="attempt-counter" class="mono-text"></span>
-          <span class="board-legend">● Hit（位置と色） / ○ Blow（色のみ）</span>
+          <span id="board-legend" class="board-legend">● Hit（位置と色） / ○ Blow（色のみ）</span>
         </div>
         <div id="history-list" class="history-list"></div>
       </main>
 
+      <section id="maker-setup-view" class="maker-setup-view" aria-label="出題セットアップ" hidden>
+        <div class="maker-card">
+          <div class="maker-card-head">
+            <h2 class="maker-card-title">1. 秘密コードを決める</h2>
+            <div class="maker-inline-actions">
+              <button id="btn-maker-rand-secret" class="btn btn-secondary btn-sm" type="button">ランダム</button>
+              <button id="btn-maker-clear-secret" class="btn btn-secondary btn-sm" type="button">クリア</button>
+            </div>
+          </div>
+          <div id="maker-secret-slots" class="active-row"></div>
+          <div id="maker-secret-palette" class="color-palette"></div>
+        </div>
+
+        <div class="maker-card">
+          <div class="maker-card-head">
+            <h2 class="maker-card-title">2. トラップカードを仕込む</h2>
+            <span id="maker-trap-quota" class="rule-pill mono-text"></span>
+          </div>
+          <p class="maker-help">答えではない色・桁を指定して、相手が踏んだ瞬間に罠を発動させます。</p>
+
+          <div id="maker-trap-zero-box" class="maker-zero-box" hidden>
+            <span>現在のルールではトラップ枠が0枚です。</span>
+            <button id="btn-maker-enable-traps" class="btn btn-primary btn-sm" type="button">罠枠を2枚にする</button>
+          </div>
+
+          <div id="maker-trap-builder" class="maker-trap-builder">
+            <div id="maker-trap-types" class="trap-type-grid"></div>
+            <div id="maker-trap-desc" class="trap-type-desc"></div>
+
+            <div class="trap-picker-group">
+              <span class="section-label">仕込む桁</span>
+              <div id="maker-trap-slots" class="trap-slot-tabs"></div>
+            </div>
+
+            <div class="trap-picker-group">
+              <span class="section-label">踏ませる色（正解色は選択不可）</span>
+              <div id="maker-trap-colors" class="color-palette"></div>
+            </div>
+
+            <div class="maker-inline-actions">
+              <button id="btn-maker-add-trap" class="btn btn-primary btn-sm" type="button">罠をセット</button>
+              <button id="btn-maker-rand-traps" class="btn btn-outline btn-sm" type="button">罠を自動配置</button>
+              <button id="btn-maker-clear-traps" class="btn btn-secondary btn-sm" type="button">全削除</button>
+            </div>
+          </div>
+
+          <div id="maker-trap-list" class="maker-trap-list"></div>
+        </div>
+
+        <div class="maker-card">
+          <div class="maker-card-head">
+            <h2 class="maker-card-title">3. 挑戦AIを選んで対戦開始</h2>
+          </div>
+          <div id="maker-ai-levels" class="ai-level-grid"></div>
+          <button id="btn-maker-start" class="btn btn-primary btn-start-maker" type="button">対戦スタート！</button>
+        </div>
+      </section>
+
       <section id="error-banner" class="error-banner" role="alert" hidden></section>
 
-      <footer class="input-dock" aria-label="入力パネル">
+      <footer id="breaker-dock" class="input-dock" aria-label="入力パネル">
         <div id="active-row" class="active-row"></div>
         <div id="color-palette" class="color-palette"></div>
         <div class="control-actions">
@@ -70,6 +138,15 @@
           <button id="btn-copy-last" class="btn btn-secondary" type="button">前回コピー</button>
           <button id="btn-submit" class="btn btn-primary" type="button">決定</button>
           <button id="btn-give-up" class="btn btn-danger-outline" type="button">降参</button>
+        </div>
+      </footer>
+
+      <footer id="maker-play-dock" class="input-dock" aria-label="AI対戦操作" hidden>
+        <div class="maker-play-actions">
+          <button id="btn-ai-step" class="btn btn-primary" type="button">AIに1手進める</button>
+          <button id="btn-ai-auto" class="btn btn-outline" type="button">自動進行</button>
+          <button id="btn-ai-skip" class="btn btn-secondary" type="button">最後までスキップ</button>
+          <button id="btn-maker-edit" class="btn btn-secondary" type="button">出題し直す</button>
         </div>
       </footer>
     </div>
@@ -113,6 +190,13 @@
                   <span id="cfg-attempts-val" class="mono-text val-badge"></span>
                 </div>
               </label>
+              <label class="form-row">
+                <span>トラップ枚数</span>
+                <div class="stepper">
+                  <input id="cfg-traps" type="range" min="0" max="4" step="1" />
+                  <span id="cfg-traps-val" class="mono-text val-badge"></span>
+                </div>
+              </label>
             </div>
             <div id="settings-total-space" class="settings-preview"></div>
           </div>
@@ -133,7 +217,7 @@
         <div class="modal-body">
           <div id="stats-tabs" class="stats-tabs"></div>
           <div id="stats-kpis" class="stats-kpis"></div>
-          <div class="settings-section">
+          <div id="stats-dist-section" class="settings-section">
             <div class="section-label">クリア手数分布</div>
             <div id="stats-distribution" class="stats-dist"></div>
           </div>

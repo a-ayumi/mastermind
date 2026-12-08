@@ -1,8 +1,12 @@
 import {
   CONFIG_LIMITS,
+  DEFAULT_AI_LEVEL,
   DEFAULT_ASSIST,
   DEFAULT_CONFIG,
+  DEFAULT_ROLE,
   PRESET_ORDER,
+  isAiLevel,
+  isGameRole,
   normalizeAssist,
   normalizeConfig,
 } from './types.ts'
@@ -77,6 +81,7 @@ export function createEmptyStatsStore(): StatsStore {
       expert: createEmptyBucketStats(),
       custom: createEmptyBucketStats(),
     },
+    maker: createEmptyBucketStats(),
     recentHistory: [],
   }
 }
@@ -118,18 +123,23 @@ function sanitizeBucketStats(raw: unknown): BucketStats {
     Number.isFinite(raw.bestAttempts)
   ) {
     const ba = Math.trunc(raw.bestAttempts)
-    if (ba >= 1 && ba <= CONFIG_LIMITS.maxAttempts) {
+    if (ba >= 1 && ba <= CONFIG_LIMITS.maxAttempts + CONFIG_LIMITS.maxTrapCount) {
       bestAttempts = ba
     }
   }
 
+  const maxTotalAttempts = won * (CONFIG_LIMITS.maxAttempts + CONFIG_LIMITS.maxTrapCount)
   const totalAttemptsOnWin =
-    won === 0 ? 0 : toNonNegInt(raw.totalAttemptsOnWin, won * CONFIG_LIMITS.maxAttempts)
+    won === 0 ? 0 : toNonNegInt(raw.totalAttemptsOnWin, maxTotalAttempts)
   const noHintWins = Math.min(won, toNonNegInt(raw.noHintWins))
 
   const dist: Record<number, number> = {}
   if (isPlainObject(raw.attemptDistribution)) {
-    for (let attempt = 1; attempt <= CONFIG_LIMITS.maxAttempts; attempt++) {
+    for (
+      let attempt = 1;
+      attempt <= CONFIG_LIMITS.maxAttempts + CONFIG_LIMITS.maxTrapCount;
+      attempt++
+    ) {
       const count = toNonNegInt(raw.attemptDistribution[String(attempt)])
       if (count > 0) {
         dist[attempt] = count
@@ -170,10 +180,16 @@ function sanitizeGameSummary(raw: unknown): GameSummary | null {
     return null
   }
 
-  const attemptsUsed = toNonNegInt(raw.attemptsUsed, maxAttempts)
+  const attemptsUsed = toNonNegInt(
+    raw.attemptsUsed,
+    maxAttempts + CONFIG_LIMITS.maxTrapCount,
+  )
   if (raw.won && attemptsUsed < 1) return null
 
   const hintsUsed = toNonNegInt(raw.hintsUsed, 1_000)
+  const trapsTriggered = toNonNegInt(raw.trapsTriggered, 100)
+  const role = isGameRole(raw.role) ? raw.role : 'breaker'
+  const aiLevel = isAiLevel(raw.aiLevel) ? raw.aiLevel : undefined
 
   if (!Array.isArray(raw.secret) || raw.secret.length !== codeLength) return null
   const secret: ColorId[] = []
@@ -188,6 +204,7 @@ function sanitizeGameSummary(raw: unknown): GameSummary | null {
   return {
     id: raw.id,
     timestamp: Math.trunc(raw.timestamp),
+    role,
     presetId: raw.presetId,
     codeLength,
     colorCount,
@@ -196,6 +213,8 @@ function sanitizeGameSummary(raw: unknown): GameSummary | null {
     won: raw.won,
     attemptsUsed,
     hintsUsed,
+    trapsTriggered,
+    ...(aiLevel ? { aiLevel } : {}),
     secret,
   }
 }
@@ -223,6 +242,8 @@ export function loadStats(storage?: StorageLike): StatsStore {
       byPreset[key] = sanitizeBucketStats(rawByPreset[key])
     }
 
+    const maker = sanitizeBucketStats(parsed.maker)
+
     const recentHistory: GameSummary[] = []
     if (Array.isArray(parsed.recentHistory)) {
       for (let i = 0; i < parsed.recentHistory.length && recentHistory.length < MAX_RECENT_HISTORY; i++) {
@@ -235,6 +256,7 @@ export function loadStats(storage?: StorageLike): StatsStore {
       version: 1,
       overall,
       byPreset,
+      maker,
       recentHistory,
     }
   } catch {
@@ -294,18 +316,30 @@ function updateBucket(bucket: BucketStats, outcome: GameSummary): BucketStats {
 }
 
 export function recordGameOutcome(store: StatsStore, outcome: GameSummary): StatsStore {
+  const recentHistory = [outcome, ...store.recentHistory].slice(0, MAX_RECENT_HISTORY)
+
+  if (outcome.role === 'maker') {
+    return {
+      version: 1,
+      overall: store.overall,
+      byPreset: store.byPreset,
+      maker: updateBucket(store.maker, outcome),
+      recentHistory,
+    }
+  }
+
   const overall = updateBucket(store.overall, outcome)
   const presetBucket = store.byPreset[outcome.presetId] ?? createEmptyBucketStats()
   const nextByPreset: Record<PresetId, BucketStats> = {
     ...store.byPreset,
     [outcome.presetId]: updateBucket(presetBucket, outcome),
   }
-  const recentHistory = [outcome, ...store.recentHistory].slice(0, MAX_RECENT_HISTORY)
 
   return {
     version: 1,
     overall,
     byPreset: nextByPreset,
+    maker: store.maker,
     recentHistory,
   }
 }
@@ -315,6 +349,8 @@ export function createDefaultPreferences(): PreferencesStore {
     version: 1,
     config: DEFAULT_CONFIG,
     assist: DEFAULT_ASSIST,
+    role: DEFAULT_ROLE,
+    aiLevel: DEFAULT_AI_LEVEL,
   }
 }
 
@@ -333,6 +369,8 @@ export function loadPreferences(storage?: StorageLike): PreferencesStore {
       version: 1,
       config: normalizeConfig(rawConfig),
       assist: normalizeAssist(rawAssist),
+      role: isGameRole(parsed.role) ? parsed.role : DEFAULT_ROLE,
+      aiLevel: isAiLevel(parsed.aiLevel) ? parsed.aiLevel : DEFAULT_AI_LEVEL,
     }
   } catch {
     return createDefaultPreferences()

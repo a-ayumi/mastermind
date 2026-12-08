@@ -1,3 +1,5 @@
+import type { FeedbackVisibility, TrapCard, TriggeredTrapEvent } from './traps.ts'
+
 export type ColorId = number
 export type Code = readonly ColorId[]
 
@@ -7,6 +9,9 @@ export interface Feedback {
 }
 
 export type PresetId = 'easy' | 'normal' | 'hard' | 'expert' | 'custom'
+export type GameRole = 'breaker' | 'maker'
+export type GamePhase = 'setup' | 'playing'
+export type AiLevel = 'casual' | 'smart' | 'master'
 
 export interface GameConfig {
   readonly presetId: PresetId
@@ -14,6 +19,7 @@ export interface GameConfig {
   readonly colorCount: number
   readonly allowDuplicates: boolean
   readonly maxAttempts: number
+  readonly trapCount: number
 }
 
 export interface PresetDefinition {
@@ -34,6 +40,9 @@ export interface GuessEntry {
   readonly turn: number
   readonly guess: readonly ColorId[]
   readonly feedback: Feedback
+  readonly feedbackVisibility: FeedbackVisibility
+  readonly attemptCost: number
+  readonly triggeredTraps: readonly TriggeredTrapEvent[]
   readonly remainingAfter: number | null
 }
 
@@ -75,6 +84,7 @@ export interface BucketStats {
 export interface GameSummary {
   readonly id: string
   readonly timestamp: number
+  readonly role: GameRole
   readonly presetId: PresetId
   readonly codeLength: number
   readonly colorCount: number
@@ -83,6 +93,8 @@ export interface GameSummary {
   readonly won: boolean
   readonly attemptsUsed: number
   readonly hintsUsed: number
+  readonly trapsTriggered: number
+  readonly aiLevel?: AiLevel
   readonly secret: readonly ColorId[]
 }
 
@@ -90,6 +102,7 @@ export interface StatsStore {
   readonly version: 1
   readonly overall: BucketStats
   readonly byPreset: Readonly<Record<PresetId, BucketStats>>
+  readonly maker: BucketStats
   readonly recentHistory: readonly GameSummary[]
 }
 
@@ -97,15 +110,30 @@ export interface PreferencesStore {
   readonly version: 1
   readonly config: GameConfig
   readonly assist: AssistSettings
+  readonly role: GameRole
+  readonly aiLevel: AiLevel
 }
 
 export interface GameState {
+  readonly role: GameRole
+  readonly phase: GamePhase
+  readonly aiLevel: AiLevel
   readonly config: GameConfig
   readonly assist: AssistSettings
   readonly seed: number
   readonly history: readonly GuessEntry[]
+  readonly attemptsUsed: number
+  readonly penaltyAttempts: number
   readonly currentGuess: readonly (ColorId | null)[]
   readonly selectedSlot: number
+  readonly lockedColors: readonly ColorId[]
+  readonly totalTraps: number
+  readonly armedTrapCount: number
+  readonly visibleTraps: readonly TrapCard[]
+  readonly lastTriggeredTraps: readonly TriggeredTrapEvent[]
+  readonly setupSecret: readonly (ColorId | null)[]
+  readonly setupSelectedSlot: number
+  readonly setupTraps: readonly TrapCard[]
   readonly status: GameStatus
   readonly hintsUsed: number
   readonly revealedPositions: Readonly<Record<number, ColorId>>
@@ -122,55 +150,61 @@ export const CONFIG_LIMITS = {
   maxColorCount: 10,
   minAttempts: 4,
   maxAttempts: 15,
+  minTrapCount: 0,
+  maxTrapCount: 4,
 } as const
 
 export const PRESETS: Readonly<Record<Exclude<PresetId, 'custom'>, PresetDefinition>> = {
   easy: {
     id: 'easy',
     label: 'かんたん',
-    description: '3桁 / 6色 / 重複なし / 8回',
+    description: '3桁 / 6色 / 重複なし / 8回 / 罠1',
     config: {
       presetId: 'easy',
       codeLength: 3,
       colorCount: 6,
       allowDuplicates: false,
       maxAttempts: 8,
+      trapCount: 1,
     },
   },
   normal: {
     id: 'normal',
     label: 'ふつう',
-    description: '4桁 / 6色 / 重複あり / 10回',
+    description: '4桁 / 6色 / 重複あり / 10回 / 罠2',
     config: {
       presetId: 'normal',
       codeLength: 4,
       colorCount: 6,
       allowDuplicates: true,
       maxAttempts: 10,
+      trapCount: 2,
     },
   },
   hard: {
     id: 'hard',
     label: 'むずかしい',
-    description: '4桁 / 8色 / 重複あり / 10回',
+    description: '4桁 / 8色 / 重複あり / 10回 / 罠2',
     config: {
       presetId: 'hard',
       codeLength: 4,
       colorCount: 8,
       allowDuplicates: true,
       maxAttempts: 10,
+      trapCount: 2,
     },
   },
   expert: {
     id: 'expert',
     label: 'エキスパート',
-    description: '5桁 / 8色 / 重複あり / 12回',
+    description: '5桁 / 8色 / 重複あり / 12回 / 罠3',
     config: {
       presetId: 'expert',
       codeLength: 5,
       colorCount: 8,
       allowDuplicates: true,
       maxAttempts: 12,
+      trapCount: 3,
     },
   },
 }
@@ -190,6 +224,9 @@ export const DEFAULT_ASSIST: AssistSettings = {
   enableHint: true,
 }
 
+export const DEFAULT_ROLE: GameRole = 'breaker'
+export const DEFAULT_AI_LEVEL: AiLevel = 'smart'
+
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return fallback
@@ -205,6 +242,7 @@ export function detectPresetId(
   colorCount: number,
   allowDuplicates: boolean,
   maxAttempts: number,
+  trapCount: number,
 ): PresetId {
   for (const key of ['easy', 'normal', 'hard', 'expert'] as const) {
     const c = PRESETS[key].config
@@ -212,7 +250,8 @@ export function detectPresetId(
       c.codeLength === codeLength &&
       c.colorCount === colorCount &&
       c.allowDuplicates === allowDuplicates &&
-      c.maxAttempts === maxAttempts
+      c.maxAttempts === maxAttempts &&
+      c.trapCount === trapCount
     ) {
       return key
     }
@@ -256,7 +295,20 @@ export function normalizeConfig(input?: Partial<GameConfig>): GameConfig {
     CONFIG_LIMITS.maxAttempts,
   )
 
-  const presetId = detectPresetId(codeLength, colorCount, allowDuplicates, maxAttempts)
+  const trapCount = clampInt(
+    input?.trapCount,
+    base.trapCount,
+    CONFIG_LIMITS.minTrapCount,
+    CONFIG_LIMITS.maxTrapCount,
+  )
+
+  const presetId = detectPresetId(
+    codeLength,
+    colorCount,
+    allowDuplicates,
+    maxAttempts,
+    trapCount,
+  )
 
   return {
     presetId,
@@ -264,6 +316,7 @@ export function normalizeConfig(input?: Partial<GameConfig>): GameConfig {
     colorCount,
     allowDuplicates,
     maxAttempts,
+    trapCount,
   }
 }
 
@@ -278,4 +331,12 @@ export function normalizeAssist(input?: Partial<AssistSettings>): AssistSettings
         ? input.enableHint
         : DEFAULT_ASSIST.enableHint,
   }
+}
+
+export function isGameRole(value: unknown): value is GameRole {
+  return value === 'breaker' || value === 'maker'
+}
+
+export function isAiLevel(value: unknown): value is AiLevel {
+  return value === 'casual' || value === 'smart' || value === 'master'
 }
