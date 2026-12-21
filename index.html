@@ -6,9 +6,11 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>MASTERMIND — コアプロトタイプ</title>
+    <title>MASTERMIND — 賭卓の読み合い</title>
   </head>
   <body>
+    <div class="ova-film-overlay" aria-hidden="true"></div>
+
     <div id="app" class="app-shell">
       <header class="top-bar">
         <div class="title-group">
@@ -26,6 +28,30 @@
         <button id="btn-role-breaker" class="role-tab" type="button">当てる側（解読）</button>
         <button id="btn-role-maker" class="role-tab" type="button">当てられる側（出題）</button>
       </nav>
+
+      <section id="dealer-stage" class="dealer-stage" data-mood="calm" aria-label="ディーラーの表情">
+        <div id="dealer-portrait-frame" class="dealer-portrait-frame">
+          <img
+            id="dealer-portrait-img"
+            class="dealer-portrait-img"
+            src="./assets/dealer/calm.webp"
+            alt="ディーラー ヴァレンティ"
+            draggable="false"
+          />
+          <div id="dealer-sweat-layer" class="dealer-sweat-layer" aria-hidden="true"></div>
+          <div class="dealer-cel-vignette" aria-hidden="true"></div>
+          <span id="dealer-mood-tag" class="dealer-mood-tag">平静</span>
+        </div>
+
+        <div class="dealer-side">
+          <div class="dealer-header">
+            <span class="dealer-name">VALENTI</span>
+            <span id="dealer-role-label" class="dealer-role-label">出題ディーラー</span>
+          </div>
+          <div id="dealer-speech" class="dealer-speech" role="status"></div>
+          <div id="table-props" class="table-props" aria-label="卓上の小物"></div>
+        </div>
+      </section>
 
       <section id="assist-bar" class="assist-bar" aria-label="補助機能">
         <div class="assist-top-row">

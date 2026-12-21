@@ -25,6 +25,14 @@ import type {
   TrapType,
 } from './core/index.ts'
 import { getPaletteColor } from './ui/palette.ts'
+import { DEALER_MOODS, evaluateDealerReaction } from './ui/dealer.ts'
+import type { DealerReaction } from './ui/dealer.ts'
+import {
+  createChipStackProp,
+  createSweatOverlaySvg,
+  createTrapDeckProp,
+  createWhiskeyGlassProp,
+} from './ui/props.ts'
 
 type StatsBucketKey = 'overall' | PresetId | 'maker'
 
@@ -87,7 +95,8 @@ function createPegElement(
   const color = getPaletteColor(colorId)
   el.style.backgroundColor = color.bg
   el.style.color = color.fg
-  el.style.borderColor = color.border
+  el.style.borderColor = '#0d0907'
+  el.style.boxShadow = `inset 0 2px 0 ${color.rim}, inset 0 -2.5px 0 ${color.shadow}, 1.5px 1.5px 0 #0a0705`
   el.textContent = options?.labelOverride ?? color.label
   el.title = `${color.label}: ${color.name}`
   return el
@@ -117,6 +126,21 @@ const btnNewGame = getEl<HTMLButtonElement>('btn-new-game')
 
 const btnRoleBreaker = getEl<HTMLButtonElement>('btn-role-breaker')
 const btnRoleMaker = getEl<HTMLButtonElement>('btn-role-maker')
+
+const dealerStageEl = getEl<HTMLElement>('dealer-stage')
+const dealerPortraitImgEl = getEl<HTMLImageElement>('dealer-portrait-img')
+const dealerSweatLayerEl = getEl<HTMLDivElement>('dealer-sweat-layer')
+const dealerMoodTagEl = getEl<HTMLSpanElement>('dealer-mood-tag')
+const dealerRoleLabelEl = getEl<HTMLSpanElement>('dealer-role-label')
+const dealerSpeechEl = getEl<HTMLDivElement>('dealer-speech')
+const tablePropsEl = getEl<HTMLDivElement>('table-props')
+
+// Preload all 6 dealer expression portraits so mood changes are instantaneous
+const dealerImageCache: HTMLImageElement[] = DEALER_MOODS.map((mood) => {
+  const img = new Image()
+  img.src = `./assets/dealer/${mood}.webp`
+  return img
+})
 
 const assistBarEl = getEl<HTMLElement>('assist-bar')
 const toggleCandidates = getEl<HTMLInputElement>('toggle-candidates')
@@ -227,6 +251,76 @@ function stopAiAuto(): void {
 function renderRoleBar(state: GameState): void {
   btnRoleBreaker.classList.toggle('is-active', state.role === 'breaker')
   btnRoleMaker.classList.toggle('is-active', state.role === 'maker')
+}
+
+let lastSweatLevel: 0 | 1 | 2 = 0
+let lastDealerReaction: DealerReaction | null = null
+
+function createPropTile(svg: SVGSVGElement, label: string, value: string): HTMLElement {
+  const wrap = document.createElement('div')
+  wrap.className = 'prop-item'
+  wrap.appendChild(svg)
+
+  const cap = document.createElement('div')
+  cap.className = 'prop-caption'
+  const lbl = document.createElement('span')
+  lbl.className = 'prop-label'
+  lbl.textContent = label
+  const val = document.createElement('span')
+  val.className = 'prop-val'
+  val.textContent = value
+  cap.appendChild(lbl)
+  cap.appendChild(val)
+
+  wrap.appendChild(cap)
+  return wrap
+}
+
+function renderDealerStage(state: GameState): void {
+  const reaction = evaluateDealerReaction(state)
+  lastDealerReaction = reaction
+
+  dealerStageEl.dataset.mood = reaction.mood
+  if (dealerPortraitImgEl.getAttribute('src') !== reaction.imageSrc) {
+    dealerPortraitImgEl.setAttribute('src', reaction.imageSrc)
+  }
+  dealerPortraitImgEl.alt = `ディーラー ヴァレンティ（${reaction.moodLabel}）`
+  dealerMoodTagEl.textContent = reaction.moodLabel
+  dealerRoleLabelEl.textContent =
+    state.role === 'maker' ? '挑戦ギャンブラー' : '出題ディーラー'
+  dealerSpeechEl.textContent = `「${reaction.line}」`
+
+  if (reaction.sweatLevel !== lastSweatLevel) {
+    lastSweatLevel = reaction.sweatLevel
+    if (reaction.sweatLevel === 0) {
+      dealerSweatLayerEl.replaceChildren()
+    } else {
+      dealerSweatLayerEl.replaceChildren(createSweatOverlaySvg(reaction.sweatLevel))
+    }
+  }
+
+  const remainingAttempts = Math.max(0, state.config.maxAttempts - state.attemptsUsed)
+  const chipLabel = state.role === 'maker' ? 'AI残手番' : '残チップ'
+  const chipValue = `${remainingAttempts}/${state.config.maxAttempts}`
+  const tensionLabels: readonly string[] = ['静', '注意', '動揺', '限界']
+
+  tablePropsEl.replaceChildren(
+    createPropTile(
+      createChipStackProp(remainingAttempts, state.config.maxAttempts, state.penaltyAttempts),
+      chipLabel,
+      chipValue,
+    ),
+    createPropTile(
+      createWhiskeyGlassProp(reaction.tension),
+      '気迫',
+      tensionLabels[reaction.tension],
+    ),
+    createPropTile(
+      createTrapDeckProp(state.armedTrapCount, state.totalTraps),
+      '罠札',
+      state.totalTraps > 0 ? `${state.armedTrapCount}/${state.totalTraps}` : 'なし',
+    ),
+  )
 }
 
 function renderAssist(state: GameState): void {
@@ -865,6 +959,7 @@ function render(state: GameState): void {
 
   ruleSummaryEl.textContent = formatRuleSummary(state.config)
   renderRoleBar(state)
+  renderDealerStage(state)
   renderAssist(state)
   renderTrapStatusAndAlert(state)
   renderSecretBar(state)
@@ -1443,6 +1538,8 @@ interface MastermindDebugApi {
   stats: () => StatsStore
   secret: () => readonly ColorId[]
   traps: () => readonly TrapCard[]
+  dealer: () => DealerReaction | null
+  dealerPreloaded: () => Array<{ src: string; complete: boolean; naturalWidth: number }>
   newGame: (config?: Partial<GameConfig>, seed?: number) => GameState
   setAssist: (assist: Partial<AssistSettings>) => GameState
   setRole: (role: GameRole, seed?: number) => GameState
@@ -1468,6 +1565,13 @@ window.__mastermind = {
   stats: () => engine.getStats(),
   secret: () => engine.getSecret(),
   traps: () => engine.getTraps(),
+  dealer: () => lastDealerReaction,
+  dealerPreloaded: () =>
+    dealerImageCache.map((img) => ({
+      src: img.getAttribute('src') ?? img.src,
+      complete: img.complete,
+      naturalWidth: img.naturalWidth,
+    })),
   newGame: (config, seed) => engine.startNewGame(config, seed),
   setAssist: (assist) => engine.updateAssist(assist),
   setRole: (role, seed) => engine.setRole(role, seed),

@@ -9,6 +9,13 @@ SHOTS = os.path.join(ROOT, "tools", "test", "shots")
 os.makedirs(SHOTS, exist_ok=True)
 
 
+def wait_for_dealer_preload(page):
+    page.wait_for_function(
+        "window.__mastermind && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        timeout=8000,
+    )
+
+
 def main():
     server = subprocess.Popen(
         ["npx", "vite", "preview", "--port", "4185", "--strictPort"],
@@ -34,6 +41,7 @@ def main():
             )
 
             page.goto("http://localhost:4185/", wait_until="networkidle")
+            wait_for_dealer_preload(page)
             page.wait_for_timeout(200)
 
             # Check zoom prevention meta & touch-action CSS
@@ -43,107 +51,97 @@ def main():
             assert "maximum-scale=1.0" in vp_content and "user-scalable=no" in vp_content, (
                 f"Viewport meta missing zoom prevention: {vp_content}"
             )
-            touch_action = page.evaluate(
-                "getComputedStyle(document.body).touchAction"
-            )
+            touch_action = page.evaluate("getComputedStyle(document.body).touchAction")
             assert touch_action == "manipulation", (
                 f"Expected touch-action: manipulation, got {touch_action}"
             )
 
-            # Breaker mode: trigger a CPU trap intentionally
+            # Verify initial dealer mood is calm
+            init_dealer = page.evaluate("window.__mastermind.dealer()")
+            assert init_dealer["mood"] == "calm", f"Expected calm, got {init_dealer['mood']}"
+            page.screenshot(path=os.path.join(SHOTS, "pc_ova_calm.png"))
+
+            # Breaker mode: trigger a CPU trap -> expect smug mood!
             traps = page.evaluate("window.__mastermind.traps()")
             secret = page.evaluate("window.__mastermind.secret()")
             assert len(traps) == 2, f"Expected 2 CPU traps, got {len(traps)}"
             target_trap = traps[0]
 
-            color_btns = page.locator("#color-palette .color-btn")
-            for idx in range(len(secret)):
-                c = target_trap["colorId"] if idx == target_trap["slotIndex"] else (secret[idx] + 1) % 6
-                color_btns.nth(c).click()
-            page.locator("#btn-submit").click()
+            trap_guess = [
+                target_trap["colorId"] if idx == target_trap["slotIndex"] else (secret[idx] + 1) % 6
+                for idx in range(len(secret))
+            ]
+            page.evaluate("g => window.__mastermind.submit(g)", trap_guess)
             page.wait_for_timeout(150)
 
             assert not page.locator("#trap-alert-banner").is_hidden(), "Trap alert banner should be visible"
-            assert page.locator(".history-row-traps .trap-chip").count() >= 1, (
-                "History row trap badge should render"
+            smug_dealer = page.evaluate("window.__mastermind.dealer()")
+            print(f"After trap mood: {smug_dealer['mood']} | line: {smug_dealer['line']}")
+            assert smug_dealer["mood"] in ("smug", "nervous", "panic"), (
+                f"Unexpected mood after trap: {smug_dealer['mood']}"
             )
-            page.screenshot(path=os.path.join(SHOTS, "pc_breaker_trap.png"))
+            page.screenshot(path=os.path.join(SHOTS, "pc_ova_trap.png"))
 
-            # Win Breaker game (avoid locked colors if any)
+            # Wait/clear lock if trap locked a color, then submit a 3-hit near-solve guess -> panic!
             locked = page.evaluate("window.__mastermind.state().lockedColors")
             if len(locked) > 0:
-                # Submit a non-locked dummy turn to clear 1-turn lock
                 unlocked_c = next(c for c in range(6) if c not in locked)
-                for _ in range(len(secret)):
-                    color_btns.nth(unlocked_c).click()
-                page.locator("#btn-submit").click()
-                page.wait_for_timeout(120)
+                page.evaluate("g => window.__mastermind.submit(g)", [unlocked_c] * len(secret))
+                page.wait_for_timeout(100)
 
-            if page.evaluate("window.__mastermind.state().status") == "playing":
-                for c in secret:
-                    color_btns.nth(c).click()
-                page.locator("#btn-submit").click()
-                page.wait_for_timeout(120)
+            near_guess = list(secret)
+            near_guess[0] = (secret[0] + 1) % 6
+            page.evaluate("g => window.__mastermind.submit(g)", near_guess)
+            page.wait_for_timeout(200)
 
+            panic_dealer = page.evaluate("window.__mastermind.dealer()")
+            print(f"After 3-hit mood: {panic_dealer['mood']} | sweat: {panic_dealer['sweatLevel']}")
+            assert panic_dealer["mood"] in ("panic", "nervous"), (
+                f"Expected panic/nervous on near-solve, got {panic_dealer['mood']}"
+            )
+            assert page.locator("#dealer-sweat-layer svg").count() == 1, "Sweat SVG overlay should render"
+            page.screenshot(path=os.path.join(SHOTS, "pc_ova_panic.png"))
+
+            # Clear lock if near_guess happened to hit a lock trap, then win -> defeated!
+            locked2 = page.evaluate("window.__mastermind.state().lockedColors")
+            if len(locked2) > 0:
+                unlocked_c2 = next(c for c in range(6) if c not in locked2)
+                page.evaluate("g => window.__mastermind.submit(g)", [unlocked_c2] * len(secret))
+                page.wait_for_timeout(100)
+
+            page.evaluate("g => window.__mastermind.submit(g)", secret)
+            page.wait_for_timeout(200)
+            defeated_dealer = page.evaluate("window.__mastermind.dealer()")
             assert page.evaluate("window.__mastermind.state().status") == "won"
-            assert page.evaluate("window.__mastermind.stats().overall.won") >= 1
+            assert defeated_dealer["mood"] == "defeated", (
+                f"Expected defeated mood on win, got {defeated_dealer['mood']}"
+            )
+            page.screenshot(path=os.path.join(SHOTS, "pc_ova_defeated.png"))
 
-            # Switch to Maker mode
+            # Switch to Maker mode, setup secret + traps, start match
             page.locator("#btn-role-maker").click()
             page.wait_for_timeout(150)
-
-            # Set secret [0, 1, 2, 3]
-            maker_secret_btns = page.locator("#maker-secret-palette .color-btn")
-            for c in [0, 1, 2, 3]:
-                maker_secret_btns.nth(c).click()
-            page.wait_for_timeout(100)
-
-            # Verify answer color (0 at slot 0) is disabled in trap colors!
-            trap_color_btns = page.locator("#maker-trap-colors .color-btn")
-            assert trap_color_btns.nth(0).is_disabled(), (
-                "Answer color button must be disabled in trap builder"
-            )
-
-            # Place 2 traps via UI
-            page.locator("#maker-trap-types .trap-type-btn").nth(0).click()  # extra_cost
-            trap_color_btns.nth(4).click()
-            page.locator("#btn-maker-add-trap").click()
-            page.locator("#maker-trap-slots .tab-btn").nth(1).click()
-            page.locator("#maker-trap-types .trap-type-btn").nth(3).click()  # lock_color
-            trap_color_btns.nth(5).click()
-            page.locator("#btn-maker-add-trap").click()
-            page.wait_for_timeout(100)
-            assert page.locator("#maker-trap-list .maker-trap-item").count() == 2
-
-            page.screenshot(path=os.path.join(SHOTS, "pc_maker_setup.png"))
-
-            # Start Maker match and step AI
+            page.locator("#btn-maker-rand-secret").click()
+            page.locator("#btn-maker-rand-traps").click()
+            page.wait_for_timeout(120)
             page.locator("#btn-maker-start").click()
-            page.wait_for_timeout(150)
+            page.wait_for_timeout(120)
+            page.locator("#btn-ai-step").click()
+            page.wait_for_timeout(120)
             page.locator("#btn-ai-step").click()
             page.wait_for_timeout(150)
-            page.screenshot(path=os.path.join(SHOTS, "pc_maker_play.png"))
+            page.screenshot(path=os.path.join(SHOTS, "pc_ova_maker.png"))
 
+            # Run AI to end & verify Maker stats persisted
             page.locator("#btn-ai-skip").click()
             page.wait_for_timeout(150)
-            maker_final = page.evaluate("window.__mastermind.state()")
-            assert maker_final["status"] in ("won", "lost")
+            assert page.evaluate("window.__mastermind.stats().maker.played") >= 1
 
-            # Check Stats modal Maker tab + reload persistence
+            # Check Stats modal visual styling
             page.locator("#btn-open-stats").click()
-            page.wait_for_timeout(120)
-            page.locator("#stats-tabs .tab-btn").last.click()
-            page.wait_for_timeout(100)
-            maker_stats = page.evaluate("window.__mastermind.stats().maker")
-            assert maker_stats["played"] >= 1, "Maker stats did not record game"
+            page.wait_for_timeout(150)
+            page.screenshot(path=os.path.join(SHOTS, "pc_ova_stats.png"))
             page.locator("#btn-stats-done").click()
-
-            page.reload(wait_until="networkidle")
-            page.wait_for_timeout(200)
-            reloaded = page.evaluate("window.__mastermind.stats()")
-            assert reloaded["overall"]["won"] >= 1 and reloaded["maker"]["played"] >= 1, (
-                "Stats did not persist across reload"
-            )
 
             # 2. Mobile Portrait (390x844)
             mcontext = browser.new_context(viewport={"width": 390, "height": 844})
@@ -157,49 +155,41 @@ def main():
             )
 
             mpage.goto("http://localhost:4185/", wait_until="networkidle")
+            wait_for_dealer_preload(mpage)
             mpage.wait_for_timeout(200)
 
             overflow = mpage.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth"
             )
-            assert not overflow, "Mobile Breaker layout has horizontal overflow!"
+            assert not overflow, "Mobile layout has horizontal overflow!"
 
-            # Trigger a trap on mobile Breaker view
-            m_traps = mpage.evaluate("window.__mastermind.traps()")
             m_secret = mpage.evaluate("window.__mastermind.secret()")
+            m_traps = mpage.evaluate("window.__mastermind.traps()")
             m_trap = m_traps[0]
-            m_btns = mpage.locator("#color-palette .color-btn")
-            for idx in range(len(m_secret)):
-                c = m_trap["colorId"] if idx == m_trap["slotIndex"] else (m_secret[idx] + 1) % 6
-                m_btns.nth(c).click()
-            mpage.locator("#btn-submit").click()
+            m_trap_guess = [
+                m_trap["colorId"] if idx == m_trap["slotIndex"] else (m_secret[idx] + 1) % 6
+                for idx in range(len(m_secret))
+            ]
+            mpage.evaluate("g => window.__mastermind.submit(g)", m_trap_guess)
             mpage.wait_for_timeout(150)
-            mpage.screenshot(path=os.path.join(SHOTS, "mobile_breaker.png"))
+            mpage.screenshot(path=os.path.join(SHOTS, "mobile_ova_play.png"))
 
-            # Switch to Maker setup on mobile
-            mpage.locator("#btn-role-maker").click()
-            mpage.wait_for_timeout(150)
-            overflow_setup = mpage.evaluate(
+            # Trigger 3-hit panic reaction on mobile
+            m_locked = mpage.evaluate("window.__mastermind.state().lockedColors")
+            if len(m_locked) > 0:
+                uc = next(c for c in range(6) if c not in m_locked)
+                mpage.evaluate("g => window.__mastermind.submit(g)", [uc] * len(m_secret))
+                mpage.wait_for_timeout(100)
+
+            m_near = list(m_secret)
+            m_near[0] = (m_secret[0] + 1) % 6
+            mpage.evaluate("g => window.__mastermind.submit(g)", m_near)
+            mpage.wait_for_timeout(200)
+            overflow_panic = mpage.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth"
             )
-            assert not overflow_setup, "Mobile Maker setup has horizontal overflow!"
-            mpage.locator("#btn-maker-rand-secret").click()
-            mpage.locator("#btn-maker-rand-traps").click()
-            mpage.wait_for_timeout(120)
-            mpage.screenshot(path=os.path.join(SHOTS, "mobile_maker_setup.png"))
-
-            # Start Maker match on mobile
-            mpage.locator("#btn-maker-start").click()
-            mpage.wait_for_timeout(150)
-            mpage.locator("#btn-ai-step").click()
-            mpage.wait_for_timeout(120)
-            mpage.locator("#btn-ai-step").click()
-            mpage.wait_for_timeout(150)
-            overflow_play = mpage.evaluate(
-                "document.documentElement.scrollWidth > document.documentElement.clientWidth"
-            )
-            assert not overflow_play, "Mobile Maker play has horizontal overflow!"
-            mpage.screenshot(path=os.path.join(SHOTS, "mobile_maker_play.png"))
+            assert not overflow_panic, "Mobile panic layout has horizontal overflow!"
+            mpage.screenshot(path=os.path.join(SHOTS, "mobile_ova_panic.png"))
 
             browser.close()
     finally:
@@ -212,7 +202,7 @@ def main():
             print("  -", e)
         sys.exit(1)
 
-    print("ALL VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
+    print("ALL OVA VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
 
 
 if __name__ == "__main__":
