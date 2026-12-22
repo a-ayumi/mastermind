@@ -1151,7 +1151,13 @@ function renderGalleryModal(): void {
 
     btn.addEventListener('click', () => {
       forcedMood = mood
-      render(engine.getState(), mood === 'breakdown' || mood === 'soul_drain' || mood === 'utter_defeat')
+      render(
+        engine.getState(),
+        mood === 'meltdown' ||
+          mood === 'breakdown' ||
+          mood === 'soul_drain' ||
+          mood === 'utter_defeat',
+      )
       renderGalleryModal()
     })
     return btn

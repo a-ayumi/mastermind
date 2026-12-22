@@ -9,6 +9,7 @@ export type DealerMood =
   | 'panic'
   | 'sweat_freeze'
   | 'unhinged'
+  | 'meltdown'
   | 'breakdown'
   | 'soul_drain'
   | 'utter_defeat'
@@ -35,6 +36,7 @@ export const DEALER_MOODS: readonly DealerMood[] = [
   'panic',
   'sweat_freeze',
   'unhinged',
+  'meltdown',
   'breakdown',
   'soul_drain',
   'utter_defeat',
@@ -48,9 +50,10 @@ export const MOOD_LABELS: Readonly<Record<DealerMood, string>> = {
   panic: '激昂・大汗',
   sweat_freeze: '絶句・凍り',
   unhinged: '錯乱・血走',
+  meltdown: '鼻水・錯乱',
   breakdown: '崩壊・絶叫',
-  soul_drain: '魂抜け・白目',
-  utter_defeat: '完全敗北',
+  soul_drain: '魂抜け・真白',
+  utter_defeat: '完全敗北・白髪',
 }
 
 export const PREVIEW_LINES: Readonly<Record<DealerMood, string>> = {
@@ -61,9 +64,10 @@ export const PREVIEW_LINES: Readonly<Record<DealerMood, string>> = {
   panic: 'グッ……汗が止まらん……！ まだだ、まだ終わらんッ！！',
   sweat_freeze: '……そ、そんな……まさか俺のブラフを……！',
   unhinged: 'アハッ、ハハハ……嘘だッ！ 偶然に決まってるゥゥッ！！',
+  meltdown: 'ひぃッ……な、涙も鼻水も止まらねぇ……や、やめろォォォッ！！',
   breakdown: 'ア……アアァァッ！！ そ、そんなはずはァァァッ！！',
-  soul_drain: '……………………ッ！！（魂が、抜けていく……）',
-  utter_defeat: '……お、俺の……完敗だ……。もう一滴も……残っていない……。',
+  soul_drain: '…………ッ！！（髪も顔も真っ白に……魂が、抜けていく……）',
+  utter_defeat: '……お、俺の……完敗だ……。真っ白に燃え尽きた……。',
 }
 
 const BREAKER_LINES: Readonly<Record<DealerMood, readonly string[]>> = {
@@ -100,17 +104,21 @@ const BREAKER_LINES: Readonly<Record<DealerMood, readonly string[]>> = {
     '嘘だッ！ 偶然だッ！ 俺が読み負けるはずがないィィッ！！',
     '次で外れるッ！ 絶対に外れるッ！ 外れろォォッ！！',
   ],
+  meltdown: [
+    'ひぃぃッ……な、涙も鼻水も止まらねぇ……や、やめろォォォッ！！',
+    'む、無理だッ！ 俺の頭が沸騰するッ！ もう置く色が見えねぇェェッ！！',
+  ],
   breakdown: [
     'ア……アアァァッ！！ そ、そんなはずはァァァッ！！',
     'バ、バカな……俺の完璧な配列が……ッ！！',
   ],
   soul_drain: [
-    '……………………ッ！！（魂が、抜けていく……）',
+    '…………ッ！！（髪も顔も真っ白に……魂が、抜けていく……）',
   ],
   utter_defeat: [
-    '……降参だ。もう何も……残っていない……。',
+    '……降参だ。真っ白に……燃え尽きた……。',
     '……完敗だよ。あんたの度胸と眼力、本物だ……。',
-    'メダルも秘密も……全部、あんたのものだ……。',
+    'メダルも秘密も……もう何も、残っていない……。',
   ],
 }
 
@@ -152,14 +160,17 @@ const MAKER_PLAY_LINES: Readonly<Record<DealerMood, readonly string[]>> = {
   unhinged: [
     'まだだッ！ 残り僅かでも俺の直感は狂っていないィィッ！！',
   ],
+  meltdown: [
+    'な、なんだこの罠はァァッ！ 鼻水も冷汗も止まらねぇェェッ！！',
+  ],
   breakdown: [
     'アアァァッ！！ 読み違えたのかァァァッ！！',
   ],
   soul_drain: [
-    '……………………ッ！！（手番が、尽きた……）',
+    '…………ッ！！（髪も顔も真っ白に……手番が、尽きた……）',
   ],
   utter_defeat: [
-    '……見事だ。あんたの罠と度胸に、完全に一杯食わされたよ……。',
+    '……見事だ。真っ白に燃え尽きた……完全に一杯食わされたよ……。',
     '……手番が尽きたか。今日は……俺の完敗だ……。',
   ],
 }
@@ -185,6 +196,7 @@ function buildReaction(
       : mood === 'panic' ||
           mood === 'sweat_freeze' ||
           mood === 'unhinged' ||
+          mood === 'meltdown' ||
           mood === 'breakdown' ||
           mood === 'soul_drain' ||
           mood === 'utter_defeat'
@@ -195,11 +207,12 @@ function buildReaction(
     mood === 'glare' ||
     mood === 'panic' ||
     mood === 'unhinged' ||
+    mood === 'meltdown' ||
     mood === 'breakdown' ||
     mood === 'soul_drain'
 
   const tremble: 0 | 1 | 2 =
-    mood === 'unhinged' || mood === 'breakdown'
+    mood === 'unhinged' || mood === 'meltdown' || mood === 'breakdown'
       ? 2
       : mood === 'panic' || mood === 'sweat_freeze'
         ? 1
@@ -262,7 +275,7 @@ export function evaluateDealerReaction(state: GameState): DealerReaction {
         pickLine(MAKER_PLAY_LINES.utter_defeat, seedKey),
         {
           moodLabelOverride: '撃退・完敗',
-          defeatCutIn: ['breakdown', 'soul_drain', 'utter_defeat'],
+          defeatCutIn: ['meltdown', 'soul_drain', 'utter_defeat'],
         },
       )
     }
@@ -282,6 +295,9 @@ export function evaluateDealerReaction(state: GameState): DealerReaction {
     }
 
     const hitTrap = state.lastTriggeredTraps.length > 0
+    if (remainingAttempts <= 1 && hitTrap) {
+      return buildReaction('meltdown', 3, 'J3', pickLine(MAKER_PLAY_LINES.meltdown, seedKey))
+    }
     if (remainingAttempts <= 1) {
       return buildReaction('unhinged', 3, 'J3', pickLine(MAKER_PLAY_LINES.unhinged, seedKey))
     }
@@ -312,7 +328,7 @@ export function evaluateDealerReaction(state: GameState): DealerReaction {
       pickLine(BREAKER_LINES.utter_defeat, seedKey),
       {
         moodLabelOverride: '完全敗北',
-        defeatCutIn: ['breakdown', 'soul_drain', 'utter_defeat'],
+        defeatCutIn: ['meltdown', 'soul_drain', 'utter_defeat'],
       },
     )
   }
@@ -336,7 +352,13 @@ export function evaluateDealerReaction(state: GameState): DealerReaction {
   const lastBlows = lastEntry?.feedback.blows ?? 0
   const hitVisible = lastEntry?.feedbackVisibility === 'normal'
 
-  // Exact checkmate (1 candidate left) -> completely unhinged!
+  // Exact checkmate (1 candidate left) -> meltdown when cornered hard, else unhinged
+  if (
+    remainingCandidates === 1 &&
+    ((hitVisible && lastHits >= state.config.codeLength - 1) || remainingAttempts >= 3)
+  ) {
+    return buildReaction('meltdown', 3, 'J3', pickLine(BREAKER_LINES.meltdown, seedKey))
+  }
   if (remainingCandidates === 1) {
     return buildReaction('unhinged', 3, 'J3', pickLine(BREAKER_LINES.unhinged, seedKey))
   }

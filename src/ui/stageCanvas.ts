@@ -110,7 +110,8 @@ export class StageRenderer {
     ) {
       this.cutInQueue = [...next.reaction.defeatCutIn]
       this.cutInMood = this.cutInQueue.shift() ?? null
-      this.cutInTicksLeft = this.cutInMood === 'breakdown' ? 5 : 6
+      this.cutInTicksLeft =
+        this.cutInMood === 'breakdown' || this.cutInMood === 'meltdown' ? 5 : 6
       this.triggerShiftFlash()
       if (this.cutInMood && this.onMoodVisualChange) {
         this.onMoodVisualChange(this.cutInMood)
@@ -279,6 +280,8 @@ export class StageRenderer {
       } else {
         // Valenti semantic channel swap (hair / suit / cravat / gold / skin)
         const chSw = pal.swap.char
+        const isBleachedSoul = layerKey === 'soul_drain' || layerKey === 'utter_defeat'
+        const cravatMinY = 132
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] === 0) continue
           const r = d[i]!
@@ -290,16 +293,18 @@ export class StageRenderer {
           if (v < 0.15) continue
           if (s < 0.15 && v > 0.62) continue
 
+          const y = Math.floor((i >> 2) / cw)
+
           let target: readonly [number, number, number] | null = null
-          if (h >= 190 && h <= 247 && s >= 0.16) {
+          if (!isBleachedSoul && h >= 190 && h <= 247 && s >= 0.16) {
             target = chSw.hair
           } else if (h >= 248 && h <= 322 && s >= 0.16) {
             target = chSw.suit
-          } else if ((h >= 323 || h <= 13) && s >= 0.38) {
+          } else if (y >= cravatMinY && (h >= 323 || h <= 13) && s >= 0.38) {
             target = chSw.cravat
           } else if (h >= 36 && h <= 68 && s >= 0.42) {
             target = chSw.gold
-          } else if (h >= 8 && h <= 45 && v >= 0.22) {
+          } else if (!isBleachedSoul && h >= 8 && h <= 45 && v >= 0.22) {
             if (chSw.paleSkin) {
               const [nr, ng, nb] = hsvToRgb(
                 chSw.skinHueShift,
@@ -327,6 +332,17 @@ export class StageRenderer {
             const ns = Math.min(1, s * 0.35 + ts * 0.65)
             const nv = Math.min(1, v * tv)
             const [nr, ng, nb] = hsvToRgb(th, ns, nv)
+            d[i] = nr
+            d[i + 1] = ng
+            d[i + 2] = nb
+          } else if (
+            isBleachedSoul &&
+            y < cravatMinY &&
+            s > 0.06 &&
+            !(h >= 36 && h <= 68 && s >= 0.3)
+          ) {
+            // Keep shock-bleached hair & face stark white across all JoJo palettes
+            const [nr, ng, nb] = hsvToRgb(h, s * 0.22, Math.min(1, v * 1.02))
             d[i] = nr
             d[i + 1] = ng
             d[i + 2] = nb
@@ -490,6 +506,8 @@ export class StageRenderer {
     paletteId: StagePaletteId,
     dxBg: number,
     dyBg: number,
+    dxChar: number,
+    dyChar: number,
     dxTbl: number,
     dyTbl: number,
     forceSpeedlines: boolean,
@@ -517,7 +535,8 @@ export class StageRenderer {
     if (forceSpeedlines) {
       const cx = 240
       const cy = 122
-      const count = mood === 'breakdown' || mood === 'unhinged' ? 68 : 48
+      const count =
+        mood === 'breakdown' || mood === 'unhinged' || mood === 'meltdown' ? 68 : 48
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2 + (this.tick % 2) * 0.03
         const inner = 104 + ((i * 23 + this.tick * 9) % 44)
@@ -534,6 +553,113 @@ export class StageRenderer {
           Math.round(cy + Math.sin(ang) * outer),
         )
         this.ctx.stroke()
+      }
+    }
+
+    // Flying glistening pixel sweat droplets for panic / unhinged / meltdown
+    if (mood === 'panic' || mood === 'unhinged' || mood === 'meltdown') {
+      const drops =
+        mood === 'meltdown'
+          ? [
+              { sx: -39, sy: -36, vx: -14, vy: 8, phase: 0 },
+              { sx: 39, sy: -34, vx: 15, vy: 10, phase: 3 },
+              { sx: -44, sy: -8, vx: -18, vy: 16, phase: 6 },
+              { sx: 44, sy: -6, vx: 18, vy: 18, phase: 1 },
+              { sx: -26, sy: 10, vx: -10, vy: 22, phase: 4 },
+              { sx: 26, sy: 12, vx: 10, vy: 22, phase: 7 },
+            ]
+          : [
+              { sx: -38, sy: -32, vx: -13, vy: 9, phase: 0 },
+              { sx: 38, sy: -30, vx: 13, vy: 10, phase: 3 },
+              { sx: -42, sy: -4, vx: -15, vy: 15, phase: 5 },
+              { sx: 42, sy: -2, vx: 15, vy: 15, phase: 2 },
+            ]
+      const baseCx = 240 + dxChar
+      const baseCy = 112 + dyChar
+      for (const drop of drops) {
+        const p = ((this.tick + drop.phase) % 8) / 8
+        const px = Math.round(baseCx + drop.sx + drop.vx * p)
+        const py = Math.round(baseCy + drop.sy + drop.vy * p * p)
+        this.ctx.fillStyle = 'rgba(10, 10, 22, 0.72)'
+        this.ctx.fillRect(px - 1, py - 1, 4, 5)
+        this.ctx.fillStyle = '#c8f4ff'
+        this.ctx.fillRect(px, py, 2, 3)
+        this.ctx.fillStyle = '#ffffff'
+        this.ctx.fillRect(px, py, 1, 1)
+      }
+    }
+
+    // Drifting translucent pixel soul wisp (魂) arcing cleanly from mouth into dark wall
+    if (mood === 'soul_drain' || mood === 'utter_defeat') {
+      const isBurst = mood === 'soul_drain'
+      const alphaScale = isBurst ? 1 : 0.84
+      const p0x = 248 + dxChar
+      const p0y = (isBurst ? 140 : 138) + dyChar
+      const p1x = 286 + dxChar
+      const p1y = (isBurst ? 132 : 124) + dyChar
+      const topX =
+        (isBurst ? 306 : 300) + dxChar + Math.round(Math.sin(this.tick * 0.25) * 4)
+      const topY =
+        (isBurst ? 68 : 60) + dyChar + Math.round(Math.cos(this.tick * 0.22) * 4)
+
+      // Smooth quadratic Bezier wispy tail curving out clear of his white hair
+      const segs = 16
+      for (let i = 0; i < segs; i++) {
+        const u = i / (segs - 1)
+        const inv = 1 - u
+        const sway = Math.sin(this.tick * 0.36 - u * 4.5) * (1.5 + (1 - u) * 2.5)
+        const bx = Math.round(inv * inv * p0x + 2 * inv * u * p1x + u * u * topX + sway)
+        const by = Math.round(inv * inv * p0y + 2 * inv * u * p1y + u * u * (topY + 12))
+        const w = i < 4 ? 2 : i < 9 ? 4 : i < 13 ? 6 : 8
+        const h = i < 6 ? 3 : 5
+        const fade = (0.28 + 0.58 * u) * alphaScale
+        this.ctx.fillStyle = `rgba(98, 206, 255, ${(fade * 0.55).toFixed(2)})`
+        this.ctx.fillRect(bx - Math.floor(w / 2) - 1, by - 1, w + 2, h + 2)
+        this.ctx.fillStyle = `rgba(232, 252, 255, ${fade.toFixed(2)})`
+        this.ctx.fillRect(bx - Math.floor(w / 2), by, w, h)
+      }
+
+      // Rounded glowing pixel hitodama / soul head with contrast rim
+      const hx = Math.round(topX)
+      const hy = Math.round(topY)
+      const tipShift = Math.round(Math.sin(this.tick * 0.45) * 2)
+      const tipShift2 = Math.round(Math.sin(this.tick * 0.45 - 0.8) * 3)
+      // Outer soft ice-cyan glow
+      this.ctx.fillStyle = `rgba(96, 214, 255, ${(0.36 * alphaScale).toFixed(2)})`
+      this.ctx.fillRect(hx - 10, hy - 7, 20, 18)
+      // Crisp 1px deep-teal outline so white soul pops over bright sky or dark walls
+      this.ctx.fillStyle = `rgba(38, 128, 168, ${(0.55 * alphaScale).toFixed(2)})`
+      this.ctx.fillRect(hx - 8, hy - 8, 16, 16)
+      this.ctx.fillRect(hx - 9, hy - 6, 18, 12)
+      // Mid pale cyan body
+      this.ctx.fillStyle = `rgba(196, 245, 255, ${(0.82 * alphaScale).toFixed(2)})`
+      this.ctx.fillRect(hx - 7, hy - 7, 14, 14)
+      this.ctx.fillRect(hx - 8, hy - 5, 16, 10)
+      // Bright pure white soul core
+      this.ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * alphaScale).toFixed(2)})`
+      this.ctx.fillRect(hx - 5, hy - 5, 10, 10)
+      this.ctx.fillRect(hx - 6, hy - 3, 12, 6)
+      // Billowing flame licks rising above head
+      this.ctx.fillStyle = `rgba(196, 245, 255, ${(0.8 * alphaScale).toFixed(2)})`
+      this.ctx.fillRect(hx - 4 + tipShift, hy - 11, 8, 4)
+      this.ctx.fillRect(hx - 2 + tipShift2, hy - 15, 5, 4)
+      this.ctx.fillStyle = `rgba(255, 255, 255, ${(0.9 * alphaScale).toFixed(2)})`
+      this.ctx.fillRect(hx - 2 + tipShift, hy - 10, 4, 3)
+      this.ctx.fillRect(hx - 1 + tipShift2, hy - 14, 2, 3)
+      // Tiny hollow spirit eyes on the escaping soul for comedic horror charm
+      this.ctx.fillStyle = `rgba(42, 92, 122, ${(0.62 * alphaScale).toFixed(2)})`
+      this.ctx.fillRect(hx - 3, hy - 1, 2, 2)
+      this.ctx.fillRect(hx + 2, hy - 1, 2, 2)
+      this.ctx.fillRect(hx - 1, hy + 2, 3, 2)
+
+      // 4 drifting 2x2 spirit sparks
+      for (let s = 0; s < 4; s++) {
+        const sp = ((this.tick + s * 5) % 16) / 16
+        const sx = Math.round(hx + (s % 2 === 0 ? -1 : 1) * (10 + s * 2) + Math.sin(this.tick * 0.3 + s) * 2)
+        const sy = Math.round(hy + 28 - sp * 48)
+        const sa = (1 - Math.abs(sp * 2 - 1)) * 0.88 * alphaScale
+        this.ctx.fillStyle = `rgba(220, 250, 255, ${sa.toFixed(2)})`
+        this.ctx.fillRect(sx, sy, 2, 2)
       }
     }
   }
@@ -554,7 +680,7 @@ export class StageRenderer {
     const dxBg = Math.round(-this.smoothX * 6)
     const dyBg = Math.round(-this.smoothY * 3)
     const trembleAmp =
-      activeMood === 'unhinged' || activeMood === 'breakdown'
+      activeMood === 'unhinged' || activeMood === 'meltdown' || activeMood === 'breakdown'
         ? 2
         : activeMood === 'panic' || activeMood === 'sweat_freeze'
           ? 1
@@ -596,10 +722,21 @@ export class StageRenderer {
       activeMood === 'glare' ||
       activeMood === 'panic' ||
       activeMood === 'unhinged' ||
+      activeMood === 'meltdown' ||
       activeMood === 'breakdown' ||
       activeMood === 'soul_drain' ||
       (forcedMood === null && this.cutInMood === null && reaction.speedlines)
 
-    this.drawAnimatedFx(activeMood, paletteId, dxBg, dyBg, dxTbl, dyTbl, showSpeedlines)
+    this.drawAnimatedFx(
+      activeMood,
+      paletteId,
+      dxBg,
+      dyBg,
+      dxChar,
+      dyChar,
+      dxTbl,
+      dyTbl,
+      showSpeedlines,
+    )
   }
 }
