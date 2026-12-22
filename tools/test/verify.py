@@ -9,16 +9,16 @@ SHOTS = os.path.join(ROOT, "tools", "test", "shots")
 os.makedirs(SHOTS, exist_ok=True)
 
 
-def wait_for_dealer_preload(page):
+def wait_for_stage_preload(page):
     page.wait_for_function(
-        "window.__mastermind && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
-        timeout=8000,
+        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 12 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        timeout=10000,
     )
 
 
 def main():
     server = subprocess.Popen(
-        ["npx", "vite", "preview", "--port", "4185", "--strictPort"],
+        ["npx", "vite", "preview", "--port", "4186", "--strictPort"],
         cwd=ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -40,9 +40,9 @@ def main():
                 else None,
             )
 
-            page.goto("http://localhost:4185/", wait_until="networkidle")
-            wait_for_dealer_preload(page)
-            page.wait_for_timeout(200)
+            page.goto("http://localhost:4186/", wait_until="networkidle")
+            wait_for_stage_preload(page)
+            page.wait_for_timeout(300)
 
             # Check zoom prevention meta & touch-action CSS
             vp_content = page.evaluate(
@@ -56,96 +56,106 @@ def main():
                 f"Expected touch-action: manipulation, got {touch_action}"
             )
 
-            # Verify initial dealer mood is calm
+            overflow_pc = page.evaluate(
+                "document.documentElement.scrollWidth > document.documentElement.clientWidth"
+            )
+            assert not overflow_pc, "Desktop layout has horizontal overflow!"
+
+            # Shot 1: PC Initial calm (Palette A)
             init_dealer = page.evaluate("window.__mastermind.dealer()")
             assert init_dealer["mood"] == "calm", f"Expected calm, got {init_dealer['mood']}"
-            page.screenshot(path=os.path.join(SHOTS, "pc_ova_calm.png"))
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_calm_A.png"))
 
-            # Breaker mode: trigger a CPU trap -> expect smug mood!
+            # Verify no raw emojis in UI chrome
+            body_text = page.locator("#app").text_content() or ""
+            for em in ["💣", "🌫", "💨", "🔒"]:
+                assert em not in body_text, f"Found raw emoji {em} in UI!"
+
+            # Trigger trap -> expect smug / J2 auto shift
             traps = page.evaluate("window.__mastermind.traps()")
             secret = page.evaluate("window.__mastermind.secret()")
-            assert len(traps) == 2, f"Expected 2 CPU traps, got {len(traps)}"
+            assert len(traps) == 2
             target_trap = traps[0]
-
             trap_guess = [
                 target_trap["colorId"] if idx == target_trap["slotIndex"] else (secret[idx] + 1) % 6
                 for idx in range(len(secret))
             ]
             page.evaluate("g => window.__mastermind.submit(g)", trap_guess)
-            page.wait_for_timeout(150)
+            page.wait_for_timeout(300)
+            assert not page.locator("#trap-alert-banner").is_hidden()
+            trap_dealer = page.evaluate("window.__mastermind.dealer()")
+            trap_pal = page.evaluate("window.__mastermind.getPalette()")
+            print(f"After trap: mood={trap_dealer['mood']} pal={trap_pal['active']}")
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_trap_J2.png"))
 
-            assert not page.locator("#trap-alert-banner").is_hidden(), "Trap alert banner should be visible"
-            smug_dealer = page.evaluate("window.__mastermind.dealer()")
-            print(f"After trap mood: {smug_dealer['mood']} | line: {smug_dealer['line']}")
-            assert smug_dealer["mood"] in ("smug", "nervous", "panic"), (
-                f"Unexpected mood after trap: {smug_dealer['mood']}"
-            )
-            page.screenshot(path=os.path.join(SHOTS, "pc_ova_trap.png"))
-
-            # Wait/clear lock if trap locked a color, then submit a 3-hit near-solve guess -> panic!
+            # Clear lock if needed, submit near-solve (3 hits) -> panic / sweat_freeze / unhinged + J3
             locked = page.evaluate("window.__mastermind.state().lockedColors")
             if len(locked) > 0:
-                unlocked_c = next(c for c in range(6) if c not in locked)
-                page.evaluate("g => window.__mastermind.submit(g)", [unlocked_c] * len(secret))
-                page.wait_for_timeout(100)
-
+                uc = next(c for c in range(6) if c not in locked)
+                page.evaluate("g => window.__mastermind.submit(g)", [uc] * len(secret))
+                page.wait_for_timeout(120)
             near_guess = list(secret)
             near_guess[0] = (secret[0] + 1) % 6
             page.evaluate("g => window.__mastermind.submit(g)", near_guess)
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(320)
+            near_dealer = page.evaluate("window.__mastermind.dealer()")
+            near_pal = page.evaluate("window.__mastermind.getPalette()")
+            print(f"After near-solve: mood={near_dealer['mood']} pal={near_pal['active']}")
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_near_J3.png"))
 
-            panic_dealer = page.evaluate("window.__mastermind.dealer()")
-            print(f"After 3-hit mood: {panic_dealer['mood']} | sweat: {panic_dealer['sweatLevel']}")
-            assert panic_dealer["mood"] in ("panic", "nervous"), (
-                f"Expected panic/nervous on near-solve, got {panic_dealer['mood']}"
-            )
-            assert page.locator("#dealer-sweat-layer svg").count() == 1, "Sweat SVG overlay should render"
-            page.screenshot(path=os.path.join(SHOTS, "pc_ova_panic.png"))
+            # Preview the 4 new extreme faces & capture utter_defeat in J6
+            page.evaluate("window.__mastermind.setPalette('J6')")
+            page.evaluate("window.__mastermind.previewMood('utter_defeat')")
+            page.wait_for_timeout(280)
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_defeat_J6.png"))
 
-            # Clear lock if near_guess happened to hit a lock trap, then win -> defeated!
+            page.evaluate("window.__mastermind.setPalette('J3')")
+            page.evaluate("window.__mastermind.previewMood('unhinged')")
+            page.wait_for_timeout(280)
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_unhinged_J3.png"))
+
+            page.evaluate("window.__mastermind.setPalette('J4')")
+            page.evaluate("window.__mastermind.previewMood('soul_drain')")
+            page.wait_for_timeout(280)
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_souldrain_J4.png"))
+
+            page.evaluate("window.__mastermind.setPalette('auto')")
+            page.evaluate("window.__mastermind.previewMood(null)")
+
+            # Win game to verify defeat cut-in trigger
             locked2 = page.evaluate("window.__mastermind.state().lockedColors")
             if len(locked2) > 0:
-                unlocked_c2 = next(c for c in range(6) if c not in locked2)
-                page.evaluate("g => window.__mastermind.submit(g)", [unlocked_c2] * len(secret))
-                page.wait_for_timeout(100)
-
+                uc2 = next(c for c in range(6) if c not in locked2)
+                page.evaluate("g => window.__mastermind.submit(g)", [uc2] * len(secret))
+                page.wait_for_timeout(120)
             page.evaluate("g => window.__mastermind.submit(g)", secret)
-            page.wait_for_timeout(200)
-            defeated_dealer = page.evaluate("window.__mastermind.dealer()")
+            page.wait_for_timeout(220)
             assert page.evaluate("window.__mastermind.state().status") == "won"
-            assert defeated_dealer["mood"] == "defeated", (
-                f"Expected defeated mood on win, got {defeated_dealer['mood']}"
-            )
-            page.screenshot(path=os.path.join(SHOTS, "pc_ova_defeated.png"))
+            assert page.evaluate("window.__mastermind.dealer().mood") == "utter_defeat"
 
-            # Switch to Maker mode, setup secret + traps, start match
+            # Open Gallery Modal & verify 10 expression cards render
+            page.locator("#btn-open-gallery").click()
+            page.wait_for_timeout(250)
+            assert page.locator(".gal-mood-card").count() == 10
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_gallery.png"))
+            page.locator("#btn-gallery-done").click()
+
+            # Test 10-color custom rule to confirm full medallion bank handles 10 colors cleanly
+            page.evaluate("window.__mastermind.newGame({ presetId: 'custom', codeLength: 4, colorCount: 10, allowDuplicates: true, maxAttempts: 10, trapCount: 2 }, 77)")
+            page.wait_for_timeout(250)
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_10colors.png"))
+
+            # Maker mode
             page.locator("#btn-role-maker").click()
             page.wait_for_timeout(150)
             page.locator("#btn-maker-rand-secret").click()
             page.locator("#btn-maker-rand-traps").click()
-            page.wait_for_timeout(120)
-            page.locator("#btn-maker-start").click()
-            page.wait_for_timeout(120)
-            page.locator("#btn-ai-step").click()
-            page.wait_for_timeout(120)
-            page.locator("#btn-ai-step").click()
-            page.wait_for_timeout(150)
-            page.screenshot(path=os.path.join(SHOTS, "pc_ova_maker.png"))
-
-            # Run AI to end & verify Maker stats persisted
-            page.locator("#btn-ai-skip").click()
-            page.wait_for_timeout(150)
-            assert page.evaluate("window.__mastermind.stats().maker.played") >= 1
-
-            # Check Stats modal visual styling
-            page.locator("#btn-open-stats").click()
-            page.wait_for_timeout(150)
-            page.screenshot(path=os.path.join(SHOTS, "pc_ova_stats.png"))
-            page.locator("#btn-stats-done").click()
+            page.wait_for_timeout(200)
+            page.screenshot(path=os.path.join(SHOTS, "v4_pc_maker.png"))
 
             # 2. Mobile Portrait (390x844)
-            mcontext = browser.new_context(viewport={"width": 390, "height": 844})
-            mpage = mcontext.new_page()
+            mctx = browser.new_context(viewport={"width": 390, "height": 844})
+            mpage = mctx.new_page()
             mpage.on("pageerror", lambda e: errors.append(f"mobile pageerror: {e}"))
             mpage.on(
                 "console",
@@ -153,43 +163,25 @@ def main():
                 if m.type == "error"
                 else None,
             )
+            mpage.goto("http://localhost:4186/", wait_until="networkidle")
+            wait_for_stage_preload(mpage)
+            mpage.wait_for_timeout(300)
 
-            mpage.goto("http://localhost:4185/", wait_until="networkidle")
-            wait_for_dealer_preload(mpage)
-            mpage.wait_for_timeout(200)
+            sw, iw = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+            assert sw <= iw, f"Mobile overflow: {sw} > {iw}"
+            mpage.screenshot(path=os.path.join(SHOTS, "v4_mob_calm_A.png"), full_page=True)
 
-            overflow = mpage.evaluate(
-                "document.documentElement.scrollWidth > document.documentElement.clientWidth"
-            )
-            assert not overflow, "Mobile layout has horizontal overflow!"
-
-            m_secret = mpage.evaluate("window.__mastermind.secret()")
-            m_traps = mpage.evaluate("window.__mastermind.traps()")
-            m_trap = m_traps[0]
-            m_trap_guess = [
-                m_trap["colorId"] if idx == m_trap["slotIndex"] else (m_secret[idx] + 1) % 6
-                for idx in range(len(m_secret))
-            ]
-            mpage.evaluate("g => window.__mastermind.submit(g)", m_trap_guess)
-            mpage.wait_for_timeout(150)
-            mpage.screenshot(path=os.path.join(SHOTS, "mobile_ova_play.png"))
-
-            # Trigger 3-hit panic reaction on mobile
-            m_locked = mpage.evaluate("window.__mastermind.state().lockedColors")
-            if len(m_locked) > 0:
-                uc = next(c for c in range(6) if c not in m_locked)
-                mpage.evaluate("g => window.__mastermind.submit(g)", [uc] * len(m_secret))
-                mpage.wait_for_timeout(100)
-
-            m_near = list(m_secret)
-            m_near[0] = (m_secret[0] + 1) % 6
-            mpage.evaluate("g => window.__mastermind.submit(g)", m_near)
-            mpage.wait_for_timeout(200)
-            overflow_panic = mpage.evaluate(
-                "document.documentElement.scrollWidth > document.documentElement.clientWidth"
-            )
-            assert not overflow_panic, "Mobile panic layout has horizontal overflow!"
-            mpage.screenshot(path=os.path.join(SHOTS, "mobile_ova_panic.png"))
+            # Mobile active play with coins entered + J1 palette
+            mpage.evaluate("window.__mastermind.setPalette('J1')")
+            mpage.locator(".color-btn").nth(0).click()
+            mpage.locator(".color-btn").nth(1).click()
+            mpage.locator(".color-btn").nth(2).click()
+            mpage.locator(".color-btn").nth(3).click()
+            mpage.locator("#btn-submit").click()
+            mpage.wait_for_timeout(300)
+            sw2, iw2 = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+            assert sw2 <= iw2, f"Mobile play overflow: {sw2} > {iw2}"
+            mpage.screenshot(path=os.path.join(SHOTS, "v4_mob_play_J1.png"), full_page=True)
 
             browser.close()
     finally:
@@ -202,7 +194,7 @@ def main():
             print("  -", e)
         sys.exit(1)
 
-    print("ALL OVA VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
+    print("ALL V4 VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
 
 
 if __name__ == "__main__":

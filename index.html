@@ -6,11 +6,9 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>MASTERMIND — 賭卓の読み合い</title>
+    <title>MASTERMIND — 荒廃カイロ賭卓の読み合い</title>
   </head>
   <body>
-    <div class="ova-film-overlay" aria-hidden="true"></div>
-
     <div id="app" class="app-shell">
       <header class="top-bar">
         <div class="title-group">
@@ -18,165 +16,203 @@
           <span id="rule-summary" class="rule-pill"></span>
         </div>
         <div class="header-actions">
-          <button id="btn-open-settings" class="btn btn-secondary" type="button">設定</button>
-          <button id="btn-open-stats" class="btn btn-secondary" type="button">戦績</button>
-          <button id="btn-new-game" class="btn btn-primary" type="button">新規</button>
+          <button id="btn-open-gallery" class="btn btn-secondary btn-sm" type="button">表情</button>
+          <button id="btn-open-settings" class="btn btn-secondary btn-sm" type="button">設定</button>
+          <button id="btn-open-stats" class="btn btn-secondary btn-sm" type="button">戦績</button>
+          <button id="btn-new-game" class="btn btn-primary btn-sm" type="button">新規</button>
         </div>
       </header>
 
-      <nav class="role-bar" aria-label="モード切替">
-        <button id="btn-role-breaker" class="role-tab" type="button">当てる側（解読）</button>
-        <button id="btn-role-maker" class="role-tab" type="button">当てられる側（出題）</button>
-      </nav>
-
-      <section id="dealer-stage" class="dealer-stage" data-mood="calm" aria-label="ディーラーの表情">
-        <div id="dealer-portrait-frame" class="dealer-portrait-frame">
-          <img
-            id="dealer-portrait-img"
-            class="dealer-portrait-img"
-            src="./assets/dealer/calm.webp"
-            alt="ディーラー ヴァレンティ"
-            draggable="false"
-          />
-          <div id="dealer-sweat-layer" class="dealer-sweat-layer" aria-hidden="true"></div>
-          <div class="dealer-cel-vignette" aria-hidden="true"></div>
-          <span id="dealer-mood-tag" class="dealer-mood-tag">平静</span>
-        </div>
-
-        <div class="dealer-side">
-          <div class="dealer-header">
-            <span class="dealer-name">VALENTI</span>
-            <span id="dealer-role-label" class="dealer-role-label">出題ディーラー</span>
+      <div class="play-layout">
+        <!-- Left / Top: 480x360 Retro Pixel Stage Column -->
+        <section id="dealer-stage" class="stage-col" data-mood="calm" aria-label="カイロ・バー賭卓とヴァレンティ">
+          <div class="crt-outer">
+            <div id="crt-stage" class="crt-stage is-crt">
+              <canvas id="stage-canvas" class="stage-canvas" width="480" height="360"></canvas>
+              <div class="crt-scanlines" aria-hidden="true"></div>
+              <div class="retro-dialog">
+                <div class="retro-dialog-head">
+                  <span class="retro-dialog-name">VALENTI</span>
+                  <span id="dealer-mood-tag" class="dealer-mood-tag">余裕・不敵</span>
+                  <span id="dealer-role-label" class="dealer-role-label">出題ディーラー</span>
+                </div>
+                <div class="retro-dialog-body">
+                  <span id="dealer-speech" role="status"></span>
+                  <span id="dialog-cursor" class="retro-cursor" aria-hidden="true">▼</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div id="dealer-speech" class="dealer-speech" role="status"></div>
-          <div id="table-props" class="table-props" aria-label="卓上の小物"></div>
-        </div>
-      </section>
 
-      <section id="assist-bar" class="assist-bar" aria-label="補助機能">
-        <div class="assist-top-row">
-          <div class="assist-toggles">
-            <label class="toggle-chip">
-              <input id="toggle-candidates" type="checkbox" />
-              <span>候補数</span>
-            </label>
-            <label class="toggle-chip">
-              <input id="toggle-hints" type="checkbox" />
-              <span>ヒント</span>
+          <div class="stage-toolbar">
+            <div id="palette-strip" class="palette-strip" aria-label="配色カラーシフト"></div>
+            <label class="crt-toggle-chip" title="走査線ON/OFF">
+              <input id="toggle-crt" type="checkbox" checked />
+              <span>CRT</span>
             </label>
           </div>
-          <div id="candidate-readout" class="candidate-readout"></div>
-        </div>
 
-        <div id="hint-controls" class="hint-controls">
-          <button id="btn-hint-optimal" class="btn btn-outline btn-sm" type="button">おすすめ手</button>
-          <button id="btn-hint-reveal" class="btn btn-outline btn-sm" type="button">1桁開示</button>
-          <span id="hint-usage-badge" class="hint-usage-badge"></span>
-        </div>
+          <div id="table-props" class="table-props" aria-label="卓上の状態"></div>
+        </section>
 
-        <div id="hint-card" class="hint-card" hidden>
-          <div class="hint-card-body">
-            <span id="hint-reason" class="hint-reason"></span>
-            <div id="hint-preview" class="hint-preview"></div>
-          </div>
-          <button id="btn-apply-hint" class="btn btn-primary btn-sm" type="button">入力へ反映</button>
-        </div>
-      </section>
+        <!-- Right / Bottom: Retro Game Board & Medallion Controls -->
+        <div class="game-col">
+          <nav class="role-bar" aria-label="モード切替">
+            <button id="btn-role-breaker" class="role-tab" type="button">当てる側（解読）</button>
+            <button id="btn-role-maker" class="role-tab" type="button">当てられる側（出題）</button>
+          </nav>
 
-      <section id="trap-status-bar" class="trap-status-bar" aria-label="トラップ状況"></section>
-      <section id="trap-alert-banner" class="trap-alert-banner" role="status" hidden></section>
-      <section id="secret-row" class="secret-bar" aria-label="秘密コード"></section>
-
-      <main id="board-area" class="board-area" aria-label="推理履歴">
-        <div class="board-status-row">
-          <span id="attempt-counter" class="mono-text"></span>
-          <span id="board-legend" class="board-legend">● Hit（位置と色） / ○ Blow（色のみ）</span>
-        </div>
-        <div id="history-list" class="history-list"></div>
-      </main>
-
-      <section id="maker-setup-view" class="maker-setup-view" aria-label="出題セットアップ" hidden>
-        <div class="maker-card">
-          <div class="maker-card-head">
-            <h2 class="maker-card-title">1. 秘密コードを決める</h2>
-            <div class="maker-inline-actions">
-              <button id="btn-maker-rand-secret" class="btn btn-secondary btn-sm" type="button">ランダム</button>
-              <button id="btn-maker-clear-secret" class="btn btn-secondary btn-sm" type="button">クリア</button>
-            </div>
-          </div>
-          <div id="maker-secret-slots" class="active-row"></div>
-          <div id="maker-secret-palette" class="color-palette"></div>
-        </div>
-
-        <div class="maker-card">
-          <div class="maker-card-head">
-            <h2 class="maker-card-title">2. トラップカードを仕込む</h2>
-            <span id="maker-trap-quota" class="rule-pill mono-text"></span>
-          </div>
-          <p class="maker-help">答えではない色・桁を指定して、相手が踏んだ瞬間に罠を発動させます。</p>
-
-          <div id="maker-trap-zero-box" class="maker-zero-box" hidden>
-            <span>現在のルールではトラップ枠が0枚です。</span>
-            <button id="btn-maker-enable-traps" class="btn btn-primary btn-sm" type="button">罠枠を2枚にする</button>
-          </div>
-
-          <div id="maker-trap-builder" class="maker-trap-builder">
-            <div id="maker-trap-types" class="trap-type-grid"></div>
-            <div id="maker-trap-desc" class="trap-type-desc"></div>
-
-            <div class="trap-picker-group">
-              <span class="section-label">仕込む桁</span>
-              <div id="maker-trap-slots" class="trap-slot-tabs"></div>
+          <section id="assist-bar" class="assist-bar" aria-label="補助メモ">
+            <div class="assist-top-row">
+              <div class="assist-toggles">
+                <label class="toggle-chip">
+                  <input id="toggle-candidates" type="checkbox" />
+                  <span>候補数</span>
+                </label>
+                <label class="toggle-chip">
+                  <input id="toggle-hints" type="checkbox" />
+                  <span>ヒント</span>
+                </label>
+              </div>
+              <div id="candidate-readout" class="candidate-readout mono-text"></div>
             </div>
 
-            <div class="trap-picker-group">
-              <span class="section-label">踏ませる色（正解色は選択不可）</span>
-              <div id="maker-trap-colors" class="color-palette"></div>
+            <div id="hint-controls" class="hint-controls">
+              <button id="btn-hint-optimal" class="btn btn-outline btn-sm" type="button">おすすめ手</button>
+              <button id="btn-hint-reveal" class="btn btn-outline btn-sm" type="button">1桁開示</button>
+              <span id="hint-usage-badge" class="hint-usage-badge mono-text"></span>
             </div>
 
-            <div class="maker-inline-actions">
-              <button id="btn-maker-add-trap" class="btn btn-primary btn-sm" type="button">罠をセット</button>
-              <button id="btn-maker-rand-traps" class="btn btn-outline btn-sm" type="button">罠を自動配置</button>
-              <button id="btn-maker-clear-traps" class="btn btn-secondary btn-sm" type="button">全削除</button>
+            <div id="hint-card" class="hint-card" hidden>
+              <div class="hint-card-body">
+                <span id="hint-reason" class="hint-reason"></span>
+                <div id="hint-preview" class="hint-preview"></div>
+              </div>
+              <button id="btn-apply-hint" class="btn btn-primary btn-sm" type="button">入力へ反映</button>
             </div>
-          </div>
+          </section>
 
-          <div id="maker-trap-list" class="maker-trap-list"></div>
+          <section id="trap-status-bar" class="trap-status-bar" aria-label="罠状況"></section>
+          <section id="trap-alert-banner" class="trap-alert-banner" role="status" hidden></section>
+          <section id="secret-row" class="secret-bar" aria-label="秘密コード"></section>
+
+          <main id="board-area" class="board-area" aria-label="推理履歴">
+            <div class="board-status-row">
+              <span id="attempt-counter" class="mono-text"></span>
+              <span id="board-legend" class="board-legend">金=Hit / 白=Blow</span>
+            </div>
+            <div id="history-list" class="history-list"></div>
+          </main>
+
+          <section id="maker-setup-view" class="maker-setup-view" aria-label="出題セットアップ" hidden>
+            <div class="maker-card">
+              <div class="maker-card-head">
+                <h2 class="maker-card-title">1. 秘密メダルを決める</h2>
+                <div class="maker-inline-actions">
+                  <button id="btn-maker-rand-secret" class="btn btn-secondary btn-sm" type="button">ランダム</button>
+                  <button id="btn-maker-clear-secret" class="btn btn-secondary btn-sm" type="button">クリア</button>
+                </div>
+              </div>
+              <div id="maker-secret-slots" class="active-row"></div>
+              <div id="maker-secret-palette" class="color-palette"></div>
+            </div>
+
+            <div class="maker-card">
+              <div class="maker-card-head">
+                <h2 class="maker-card-title">2. トラップ札を仕込む</h2>
+                <span id="maker-trap-quota" class="rule-pill mono-text"></span>
+              </div>
+              <p class="maker-help">答えではない色・桁を指定して、相手が踏んだ瞬間に罠を発動させます。</p>
+
+              <div id="maker-trap-zero-box" class="maker-zero-box" hidden>
+                <span>現在のルールではトラップ枠が0枚です。</span>
+                <button id="btn-maker-enable-traps" class="btn btn-primary btn-sm" type="button">罠枠を2枚にする</button>
+              </div>
+
+              <div id="maker-trap-builder" class="maker-trap-builder">
+                <div id="maker-trap-types" class="trap-type-grid"></div>
+                <div id="maker-trap-desc" class="trap-type-desc"></div>
+
+                <div class="trap-picker-group">
+                  <span class="section-label">仕込む桁</span>
+                  <div id="maker-trap-slots" class="trap-slot-tabs"></div>
+                </div>
+
+                <div class="trap-picker-group">
+                  <span class="section-label">踏ませるメダル（正解色は選択不可）</span>
+                  <div id="maker-trap-colors" class="color-palette"></div>
+                </div>
+
+                <div class="maker-inline-actions">
+                  <button id="btn-maker-add-trap" class="btn btn-primary btn-sm" type="button">罠をセット</button>
+                  <button id="btn-maker-rand-traps" class="btn btn-outline btn-sm" type="button">自動配置</button>
+                  <button id="btn-maker-clear-traps" class="btn btn-secondary btn-sm" type="button">全削除</button>
+                </div>
+              </div>
+
+              <div id="maker-trap-list" class="maker-trap-list"></div>
+            </div>
+
+            <div class="maker-card">
+              <div class="maker-card-head">
+                <h2 class="maker-card-title">3. 挑戦AIを選んで対戦開始</h2>
+              </div>
+              <div id="maker-ai-levels" class="ai-level-grid"></div>
+              <button id="btn-maker-start" class="btn btn-primary btn-start-maker" type="button">対戦スタート</button>
+            </div>
+          </section>
+
+          <section id="error-banner" class="error-banner" role="alert" hidden></section>
+
+          <footer id="breaker-dock" class="input-dock" aria-label="メダルトレイ操作盤">
+            <div id="active-row" class="active-row"></div>
+            <div id="color-palette" class="color-palette"></div>
+            <div class="control-actions">
+              <button id="btn-backspace" class="btn btn-secondary btn-sm" type="button">戻す</button>
+              <button id="btn-clear" class="btn btn-secondary btn-sm" type="button">クリア</button>
+              <button id="btn-copy-last" class="btn btn-secondary btn-sm" type="button">前回</button>
+              <button id="btn-submit" class="btn btn-primary" type="button">決定</button>
+              <button id="btn-give-up" class="btn btn-danger-outline btn-sm" type="button">降参</button>
+            </div>
+          </footer>
+
+          <footer id="maker-play-dock" class="input-dock" aria-label="AI対戦操作" hidden>
+            <div class="maker-play-actions">
+              <button id="btn-ai-step" class="btn btn-primary" type="button">AIに1手進める</button>
+              <button id="btn-ai-auto" class="btn btn-outline" type="button">自動進行</button>
+              <button id="btn-ai-skip" class="btn btn-secondary" type="button">最後までスキップ</button>
+              <button id="btn-maker-edit" class="btn btn-secondary" type="button">出題し直す</button>
+            </div>
+          </footer>
         </div>
-
-        <div class="maker-card">
-          <div class="maker-card-head">
-            <h2 class="maker-card-title">3. 挑戦AIを選んで対戦開始</h2>
-          </div>
-          <div id="maker-ai-levels" class="ai-level-grid"></div>
-          <button id="btn-maker-start" class="btn btn-primary btn-start-maker" type="button">対戦スタート！</button>
-        </div>
-      </section>
-
-      <section id="error-banner" class="error-banner" role="alert" hidden></section>
-
-      <footer id="breaker-dock" class="input-dock" aria-label="入力パネル">
-        <div id="active-row" class="active-row"></div>
-        <div id="color-palette" class="color-palette"></div>
-        <div class="control-actions">
-          <button id="btn-backspace" class="btn btn-secondary" type="button">戻す</button>
-          <button id="btn-clear" class="btn btn-secondary" type="button">クリア</button>
-          <button id="btn-copy-last" class="btn btn-secondary" type="button">前回コピー</button>
-          <button id="btn-submit" class="btn btn-primary" type="button">決定</button>
-          <button id="btn-give-up" class="btn btn-danger-outline" type="button">降参</button>
-        </div>
-      </footer>
-
-      <footer id="maker-play-dock" class="input-dock" aria-label="AI対戦操作" hidden>
-        <div class="maker-play-actions">
-          <button id="btn-ai-step" class="btn btn-primary" type="button">AIに1手進める</button>
-          <button id="btn-ai-auto" class="btn btn-outline" type="button">自動進行</button>
-          <button id="btn-ai-skip" class="btn btn-secondary" type="button">最後までスキップ</button>
-          <button id="btn-maker-edit" class="btn btn-secondary" type="button">出題し直す</button>
-        </div>
-      </footer>
+      </div>
     </div>
 
+    <!-- Gallery Modal (10 Expressions & 7 Palettes) -->
+    <div id="modal-gallery" class="modal-backdrop" hidden>
+      <div class="modal-dialog modal-dialog-wide" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
+        <div class="modal-header">
+          <h2 id="gallery-title" class="modal-title">表情（全10種）＆カラーシフト</h2>
+          <button id="btn-gallery-close" class="btn btn-secondary btn-sm" type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-section">
+            <div class="section-label">カラーパレット切替（髪・服・空・UIすべて連動）</div>
+            <div id="gallery-palettes" class="gallery-palette-grid"></div>
+          </div>
+          <div class="settings-section">
+            <div class="section-label">ヴァレンティ表情プレビュー（クリックで舞台に反映）</div>
+            <div id="gallery-moods" class="gallery-mood-grid"></div>
+          </div>
+        </div>
+        <div class="modal-footer modal-footer-between">
+          <button id="btn-gallery-clear-mood" class="btn btn-outline" type="button">ゲーム連動に戻す</button>
+          <button id="btn-gallery-done" class="btn btn-primary" type="button">閉じる</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
     <div id="modal-settings" class="modal-backdrop" hidden>
       <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="modal-header">
@@ -234,6 +270,7 @@
       </div>
     </div>
 
+    <!-- Stats Modal -->
     <div id="modal-stats" class="modal-backdrop" hidden>
       <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="stats-title">
         <div class="modal-header">
