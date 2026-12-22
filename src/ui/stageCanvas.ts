@@ -399,15 +399,399 @@ export class StageRenderer {
 
     if (frontCount === 0) {
       const ids = Array.from({ length: count }, (_, i) => i)
-      drawRow(ids, 362, 280, 18.5, 2, 9.0, 4.7)
+      drawRow(ids, 362, 272, 18.5, 2, 9.0, 4.7)
     } else {
       const backIds = Array.from({ length: backCount }, (_, i) => i)
       const frontIds = Array.from({ length: frontCount }, (_, i) => backCount + i)
       // Draw back row first (higher y means nearer camera)
       const backSpacing = backCount >= 5 ? 18.5 : 21.5
       const frontSpacing = frontCount >= 5 ? 18.5 : 21.5
-      drawRow(backIds, 358, 267, backSpacing, 1.3, 8.4, 4.4)
-      drawRow(frontIds, 364, 285, frontSpacing, 1.3, 8.8, 4.6)
+      drawRow(backIds, 358, 260, backSpacing, 1.3, 8.4, 4.4)
+      drawRow(frontIds, 364, 278, frontSpacing, 1.3, 8.8, 4.6)
+    }
+  }
+
+  /**
+   * Draws a crisp 3x5 pixel bitmap number centered at cx with a 1px outline shadow.
+   */
+  private drawPixelNumber(
+    num: number,
+    cx: number,
+    y: number,
+    fg: string,
+    outline: string,
+  ): void {
+    const glyphs: Record<string, string[]> = {
+      '0': ['111', '101', '101', '101', '111'],
+      '1': ['010', '110', '010', '010', '111'],
+      '2': ['111', '001', '111', '100', '111'],
+      '3': ['111', '001', '111', '001', '111'],
+      '4': ['101', '101', '111', '001', '001'],
+      '5': ['111', '100', '111', '001', '111'],
+      '6': ['111', '100', '111', '101', '111'],
+      '7': ['111', '001', '001', '010', '010'],
+      '8': ['111', '101', '111', '101', '111'],
+      '9': ['111', '101', '111', '001', '111'],
+    }
+    const text = String(Math.max(0, Math.trunc(num)))
+    const totalW = text.length * 4 - 1
+    const startX = Math.round(cx - totalW / 2)
+    const startY = Math.round(y)
+
+    this.ctx.fillStyle = outline
+    for (let ci = 0; ci < text.length; ci++) {
+      const g = glyphs[text[ci]!] ?? glyphs['0']!
+      const gx = startX + ci * 4
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 3; c++) {
+          if (g[r]![c] === '1') {
+            this.ctx.fillRect(gx + c - 1, startY + r, 3, 1)
+            this.ctx.fillRect(gx + c, startY + r - 1, 1, 3)
+          }
+        }
+      }
+    }
+
+    this.ctx.fillStyle = fg
+    for (let ci = 0; ci < text.length; ci++) {
+      const g = glyphs[text[ci]!] ?? glyphs['0']!
+      const gx = startX + ci * 4
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 3; c++) {
+          if (g[r]![c] === '1') {
+            this.ctx.fillRect(gx + c, startY + r, 1, 1)
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Draws remaining attempts (残メダル / AI残手番) diegetically on the front-left-center marble
+   * as isometric gold betting chip stacks + pixel count badge.
+   */
+  private drawRemainingChipStack(state: GameState, dx: number, dy: number): void {
+    const remaining = Math.max(0, state.config.maxAttempts - state.attemptsUsed)
+    const isUrgent = remaining <= 2
+    const pulse = isUrgent && (this.tick & 1) === 1
+    const baseY = 318 + dy
+    const centerX = 186 + dx
+
+    const drawMiniChip = (cx: number, cy: number): void => {
+      const rx = 7
+      const ry = 3
+      const thickness = 2
+      // Dark ink outline & shadow
+      this.ctx.fillStyle = '#09060d'
+      this.ctx.beginPath()
+      this.ctx.ellipse(cx, cy + thickness, rx + 1, ry + 1, 0, 0, Math.PI * 2)
+      this.ctx.fill()
+      this.ctx.fillRect(cx - rx - 1, cy, (rx + 1) * 2, thickness)
+      // Side rim
+      this.ctx.fillStyle = isUrgent ? '#7a1624' : '#8c5f14'
+      this.ctx.beginPath()
+      this.ctx.ellipse(cx, cy + thickness, rx, ry, 0, 0, Math.PI * 2)
+      this.ctx.fill()
+      this.ctx.fillRect(cx - rx, cy, rx * 2, thickness)
+      // Top bevel face
+      this.ctx.fillStyle = isUrgent
+        ? pulse
+          ? '#ff7a6e'
+          : '#e63e4a'
+        : '#f5cb52'
+      this.ctx.beginPath()
+      this.ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
+      this.ctx.fill()
+      // Inner coin stamp ring
+      this.ctx.fillStyle = isUrgent ? '#b82436' : '#c98f22'
+      this.ctx.beginPath()
+      this.ctx.ellipse(cx, cy, rx - 2, Math.max(1, ry - 1), 0, 0, Math.PI * 2)
+      this.ctx.fill()
+      // Top highlight pixel
+      this.ctx.fillStyle = isUrgent ? '#ffd6cf' : '#fff5c2'
+      this.ctx.fillRect(cx - 4, cy - 1, 3, 1)
+    }
+
+    if (remaining === 0) {
+      // Faint dark empty coin outline on marble
+      this.ctx.fillStyle = 'rgba(20, 14, 24, 0.35)'
+      this.ctx.beginPath()
+      this.ctx.ellipse(centerX, baseY, 8, 3.5, 0, 0, Math.PI * 2)
+      this.ctx.fill()
+      this.ctx.strokeStyle = 'rgba(20, 14, 24, 0.65)'
+      this.ctx.lineWidth = 1
+      this.ctx.stroke()
+    } else {
+      const leftCount = Math.min(8, remaining)
+      const rightCount = Math.max(0, remaining - 8)
+      const leftX = rightCount > 0 ? 176 + dx : centerX
+      const rightX = 196 + dx
+
+      // Subtle grounded shadow
+      this.ctx.fillStyle = 'rgba(12, 8, 16, 0.36)'
+      this.ctx.beginPath()
+      this.ctx.ellipse(leftX + 1, baseY + 3, 9, 4, 0, 0, Math.PI * 2)
+      this.ctx.fill()
+      if (rightCount > 0) {
+        this.ctx.beginPath()
+        this.ctx.ellipse(rightX + 1, baseY + 3, 9, 4, 0, 0, Math.PI * 2)
+        this.ctx.fill()
+      }
+
+      for (let h = 0; h < leftCount; h++) {
+        drawMiniChip(leftX, baseY - h * 3)
+      }
+      for (let h = 0; h < rightCount; h++) {
+        drawMiniChip(rightX, baseY - h * 3)
+      }
+    }
+
+    // Pixel count badge pill right below the stack
+    const digits = String(remaining).length
+    const pillW = Math.max(12, digits * 4 + 7)
+    const pillX = Math.round(centerX - pillW / 2)
+    const pillY = Math.round(baseY + 7)
+    this.ctx.fillStyle = '#09060d'
+    this.ctx.fillRect(pillX, pillY, pillW, 9)
+    this.ctx.fillStyle = isUrgent ? '#47121b' : '#211924'
+    this.ctx.fillRect(pillX + 1, pillY + 1, pillW - 2, 7)
+    this.drawPixelNumber(
+      remaining,
+      centerX,
+      pillY + 2,
+      isUrgent ? (pulse ? '#ff9b96' : '#ff7070') : '#ffe27a',
+      '#09060d',
+    )
+  }
+
+  /**
+   * Draws armed & spent trap cards diegetically on the front-right-center marble.
+   */
+  private drawTableTrapCards(state: GameState, dx: number, dy: number): void {
+    if (state.totalTraps <= 0) return
+    const total = state.totalTraps
+    const armed = Math.max(0, Math.min(total, state.armedTrapCount))
+    const spacing = 22
+    const startX = 294 - ((total - 1) * spacing) / 2 + dx
+    const baseY = 312 + dy
+
+    for (let i = 0; i < total; i++) {
+      const isArmed = i < armed
+      const cx = Math.round(startX + i * spacing)
+      const cy = Math.round(baseY + (i % 2 === 0 ? 0 : 2))
+
+      // Contact shadow on marble
+      this.ctx.fillStyle = 'rgba(10, 6, 14, 0.36)'
+      this.ctx.fillRect(cx - 8, cy - 5, 18, 12)
+
+      // 18x12 crisp isometric-ish miniature card
+      this.ctx.fillStyle = '#09060d'
+      this.ctx.fillRect(cx - 9, cy - 6, 18, 12)
+
+      if (isArmed) {
+        // Sealed crimson-and-gold trap card
+        this.ctx.fillStyle = '#a81e30'
+        this.ctx.fillRect(cx - 8, cy - 5, 16, 10)
+        // Highlight bevel top/left
+        this.ctx.fillStyle = '#e84858'
+        this.ctx.fillRect(cx - 8, cy - 5, 16, 1)
+        this.ctx.fillRect(cx - 8, cy - 5, 1, 10)
+        // Inner gold border lines
+        this.ctx.fillStyle = '#d9a12b'
+        this.ctx.fillRect(cx - 6, cy - 3, 12, 1)
+        this.ctx.fillRect(cx - 6, cy + 2, 12, 1)
+        this.ctx.fillRect(cx - 6, cy - 3, 1, 6)
+        this.ctx.fillRect(cx + 5, cy - 3, 1, 6)
+        // Central gold diamond seal
+        this.ctx.fillStyle = '#f5cb52'
+        this.ctx.fillRect(cx - 1, cy - 2, 2, 4)
+        this.ctx.fillRect(cx - 2, cy - 1, 4, 2)
+        // Animated glint pixel
+        if (this.tick % 6 === i % 6) {
+          this.ctx.fillStyle = '#fff9d6'
+          this.ctx.fillRect(cx - 1, cy - 2, 2, 2)
+        }
+      } else {
+        // Flipped/charred spent trap card
+        this.ctx.fillStyle = '#2a2333'
+        this.ctx.fillRect(cx - 8, cy - 5, 16, 10)
+        this.ctx.fillStyle = '#473d54'
+        this.ctx.fillRect(cx - 7, cy - 4, 14, 8)
+        this.ctx.fillStyle = '#231d2b'
+        this.ctx.fillRect(cx - 6, cy - 3, 12, 6)
+        // Muted red-gray X mark
+        this.ctx.fillStyle = '#8a3a46'
+        this.ctx.fillRect(cx - 3, cy - 2, 1, 1)
+        this.ctx.fillRect(cx - 2, cy - 1, 1, 1)
+        this.ctx.fillRect(cx - 1, cy, 2, 1)
+        this.ctx.fillRect(cx + 1, cy - 1, 1, 1)
+        this.ctx.fillRect(cx + 2, cy - 2, 1, 1)
+        this.ctx.fillRect(cx - 3, cy + 2, 1, 1)
+        this.ctx.fillRect(cx - 2, cy + 1, 1, 1)
+        this.ctx.fillRect(cx + 1, cy + 1, 1, 1)
+        this.ctx.fillRect(cx + 2, cy + 2, 1, 1)
+      }
+    }
+  }
+
+  /**
+   * Draws menacing tapered pixel flame aura rising closely behind Valenti's shoulders for tension >= 2.
+   */
+  private drawTensionAura(
+    tension: 0 | 1 | 2 | 3,
+    paletteId: StagePaletteId,
+    dxChar: number,
+    dyChar: number,
+  ): void {
+    if (tension < 2) return
+    const pal = getStagePalette(paletteId)
+    const cx = 240 + dxChar
+    const baseY = 208 + dyChar
+    const isMax = tension === 3
+    const auraColor = isMax ? pal.theme.dangerBorder : pal.theme.border
+    const alphaMain = isMax ? 0.48 : 0.28
+    const alphaEdge = isMax ? 0.72 : 0.44
+
+    // Soft layered rising flame columns hugging both sides of shoulders & neck
+    const tongues = isMax
+      ? [
+          { ox: -72, h: 66, w: 12, phase: 0.0 },
+          { ox: -58, h: 98, w: 16, phase: 1.1 },
+          { ox: -42, h: 124, w: 14, phase: 2.3 },
+          { ox: -24, h: 146, w: 16, phase: 0.7 },
+          { ox: 0, h: 158, w: 20, phase: 1.9 },
+          { ox: 24, h: 146, w: 16, phase: 2.8 },
+          { ox: 42, h: 124, w: 14, phase: 0.4 },
+          { ox: 58, h: 98, w: 16, phase: 1.5 },
+          { ox: 72, h: 66, w: 12, phase: 2.6 },
+        ]
+      : [
+          { ox: -62, h: 52, w: 10, phase: 0.0 },
+          { ox: -44, h: 78, w: 14, phase: 1.3 },
+          { ox: -22, h: 96, w: 14, phase: 2.4 },
+          { ox: 22, h: 96, w: 14, phase: 0.8 },
+          { ox: 44, h: 78, w: 14, phase: 1.9 },
+          { ox: 62, h: 52, w: 10, phase: 2.9 },
+        ]
+
+    for (const t of tongues) {
+      const flicker = Math.sin(this.tick * (isMax ? 0.65 : 0.4) + t.phase)
+      const tipH = Math.round(t.h + flicker * (isMax ? 10 : 6))
+      const steps = 14
+      for (let s = 0; s < steps; s++) {
+        const u = s / (steps - 1)
+        const segW = Math.max(2, Math.round(t.w * (1 - u * 0.85)))
+        const sway = Math.round(Math.sin(this.tick * 0.5 + t.phase - u * 3.8) * (u * (isMax ? 5 : 3)))
+        const sx = Math.round(cx + t.ox + sway - segW / 2)
+        const sy = Math.round(baseY - u * tipH)
+        const segH = Math.ceil(tipH / steps) + 1
+
+        // Dark outer dread wash
+        this.ctx.globalAlpha = (1 - u * 0.72) * alphaMain
+        this.ctx.fillStyle = '#09040f'
+        this.ctx.fillRect(sx - 2, sy, segW + 4, segH)
+
+        // Glowing palette-tinted inner flame edge
+        this.ctx.globalAlpha = (1 - u * 0.65) * alphaEdge
+        this.ctx.fillStyle = auraColor
+        this.ctx.fillRect(sx, sy, segW, segH)
+
+        // Dark inner menace streak near base
+        if (segW >= 6 && u < 0.65) {
+          this.ctx.globalAlpha = (1 - u) * (isMax ? 0.55 : 0.32)
+          this.ctx.fillStyle = '#12061c'
+          this.ctx.fillRect(sx + 2, sy, segW - 4, segH)
+        }
+      }
+    }
+    this.ctx.globalAlpha = 1
+
+    // Subtle rising 2x3 ember pixels drifting off the aura peaks
+    const sparkCount = isMax ? 10 : 4
+    for (let i = 0; i < sparkCount; i++) {
+      const p = ((this.tick + i * 3) % 12) / 12
+      const side = i % 2 === 0 ? -1 : 1
+      const ex = Math.round(
+        cx + side * (28 + (i * 17) % 48) + Math.sin(this.tick * 0.4 + i) * 3,
+      )
+      const ey = Math.round(baseY - 24 - p * (isMax ? 142 : 96))
+      this.ctx.globalAlpha = (1 - p) * (isMax ? 0.75 : 0.45)
+      this.ctx.fillStyle = i % 3 === 0 ? '#fff6cf' : auraColor
+      this.ctx.fillRect(ex, ey, 2, 3)
+    }
+    this.ctx.globalAlpha = 1
+  }
+
+  /**
+   * Draws concentric pulsing ripples inside the whiskey and mint tea glasses based on tension.
+   */
+  private drawGlassTensionRipples(
+    tension: 0 | 1 | 2 | 3,
+    paletteId: StagePaletteId,
+    dxTbl: number,
+    dyTbl: number,
+  ): void {
+    if (tension === 0) return
+    const pal = getStagePalette(paletteId)
+    const whiskeyX = 125 + dxTbl
+    const whiskeyY = 217 + dyTbl
+    const teaX = 77 + dxTbl
+    const teaY = 223 + dyTbl
+
+    const drawRing = (cx: number, cy: number, rx: number, ry: number, color: string): void => {
+      this.ctx.strokeStyle = color
+      this.ctx.lineWidth = 1
+      this.ctx.beginPath()
+      this.ctx.ellipse(Math.round(cx), Math.round(cy), rx, ry, 0, 0, Math.PI * 2)
+      this.ctx.stroke()
+    }
+
+    if (tension === 1) {
+      const p = (this.tick % 8) / 8
+      drawRing(whiskeyX, whiskeyY, 6 + p * 4, 2 + p * 1.2, 'rgba(255, 232, 168, 0.72)')
+      return
+    }
+
+    if (tension === 2) {
+      const p1 = (this.tick % 6) / 6
+      const p2 = ((this.tick + 3) % 6) / 6
+      drawRing(whiskeyX, whiskeyY, 4 + p1 * 9, 1.5 + p1 * 2.5, 'rgba(255, 238, 180, 0.85)')
+      drawRing(whiskeyX, whiskeyY, 4 + p2 * 9, 1.5 + p2 * 2.5, 'rgba(255, 214, 120, 0.65)')
+      drawRing(teaX, teaY, 4 + p1 * 5, 1.5 + p1 * 1.5, 'rgba(220, 255, 218, 0.72)')
+      // Shimmering ice-cube jitter pixel
+      const jx = (this.tick & 1) === 0 ? 1 : -1
+      this.ctx.fillStyle = '#fff9e6'
+      this.ctx.fillRect(whiskeyX - 4 + jx, whiskeyY - 3, 2, 1)
+      return
+    }
+
+    // tension === 3: intense fast ripples + crimson danger sheen + tiny splashing droplets
+    const p1 = (this.tick % 4) / 4
+    const p2 = ((this.tick + 2) % 4) / 4
+    this.ctx.fillStyle = 'rgba(255, 82, 102, 0.28)'
+    this.ctx.beginPath()
+    this.ctx.ellipse(whiskeyX, whiskeyY, 15, 5, 0, 0, Math.PI * 2)
+    this.ctx.fill()
+    drawRing(whiskeyX, whiskeyY, 3 + p1 * 12, 1.4 + p1 * 3.4, '#ff7a8a')
+    drawRing(whiskeyX, whiskeyY, 3 + p2 * 12, 1.4 + p2 * 3.4, pal.theme.border)
+    drawRing(teaX, teaY, 3 + p1 * 7, 1.2 + p1 * 2.2, '#ff9aa8')
+    drawRing(teaX, teaY, 3 + p2 * 7, 1.2 + p2 * 2.2, '#fff5d6')
+
+    // 3 tiny splashing liquid droplets flicking above the whiskey rim
+    const drops = [
+      { ox: -9, vy: 8, phase: 0 },
+      { ox: 2, vy: 11, phase: 2 },
+      { ox: 10, vy: 9, phase: 4 },
+    ]
+    for (const d of drops) {
+      const dp = ((this.tick + d.phase) % 6) / 6
+      const arc = 4 * dp * (1 - dp)
+      const px = Math.round(whiskeyX + d.ox + (d.ox > 0 ? 2 : -2) * dp)
+      const py = Math.round(whiskeyY - 12 - arc * d.vy)
+      this.ctx.fillStyle = '#ffd994'
+      this.ctx.fillRect(px, py, 1, 2)
+      this.ctx.fillStyle = '#fff9e6'
+      this.ctx.fillRect(px, py, 1, 1)
     }
   }
 
@@ -460,7 +844,7 @@ export class StageRenderer {
     const totalW = (len - 1) * spacing
     const centerX = 232
     const startX = centerX - totalW / 2
-    const baseY = 270
+    const baseY = 256
 
     for (let i = 0; i < len; i++) {
       const cid = slots[i] ?? null
@@ -514,9 +898,9 @@ export class StageRenderer {
   ): void {
     const pal = getStagePalette(paletteId)
 
-    // Rising pixel steam from mint tea glass
+    // Rising pixel steam from mint tea glass (aligned to raised table)
     for (let i = 0; i < 16; i++) {
-      const sy = 204 - i * 3 + dyTbl
+      const sy = 192 - i * 3 + dyTbl
       const sx = 82 + Math.round(Math.sin(this.tick * 0.28 + i * 0.5) * 2.5) + dxTbl
       if ((i + this.tick) % 2 === 0) {
         this.ctx.fillStyle = 'rgba(255, 248, 224, 0.52)'
@@ -588,80 +972,6 @@ export class StageRenderer {
         this.ctx.fillRect(px, py, 1, 1)
       }
     }
-
-    // Drifting translucent pixel soul wisp (魂) arcing cleanly from mouth into dark wall
-    if (mood === 'soul_drain' || mood === 'utter_defeat') {
-      const isBurst = mood === 'soul_drain'
-      const alphaScale = isBurst ? 1 : 0.84
-      const p0x = 248 + dxChar
-      const p0y = (isBurst ? 140 : 138) + dyChar
-      const p1x = 286 + dxChar
-      const p1y = (isBurst ? 132 : 124) + dyChar
-      const topX =
-        (isBurst ? 306 : 300) + dxChar + Math.round(Math.sin(this.tick * 0.25) * 4)
-      const topY =
-        (isBurst ? 68 : 60) + dyChar + Math.round(Math.cos(this.tick * 0.22) * 4)
-
-      // Smooth quadratic Bezier wispy tail curving out clear of his white hair
-      const segs = 16
-      for (let i = 0; i < segs; i++) {
-        const u = i / (segs - 1)
-        const inv = 1 - u
-        const sway = Math.sin(this.tick * 0.36 - u * 4.5) * (1.5 + (1 - u) * 2.5)
-        const bx = Math.round(inv * inv * p0x + 2 * inv * u * p1x + u * u * topX + sway)
-        const by = Math.round(inv * inv * p0y + 2 * inv * u * p1y + u * u * (topY + 12))
-        const w = i < 4 ? 2 : i < 9 ? 4 : i < 13 ? 6 : 8
-        const h = i < 6 ? 3 : 5
-        const fade = (0.28 + 0.58 * u) * alphaScale
-        this.ctx.fillStyle = `rgba(98, 206, 255, ${(fade * 0.55).toFixed(2)})`
-        this.ctx.fillRect(bx - Math.floor(w / 2) - 1, by - 1, w + 2, h + 2)
-        this.ctx.fillStyle = `rgba(232, 252, 255, ${fade.toFixed(2)})`
-        this.ctx.fillRect(bx - Math.floor(w / 2), by, w, h)
-      }
-
-      // Rounded glowing pixel hitodama / soul head with contrast rim
-      const hx = Math.round(topX)
-      const hy = Math.round(topY)
-      const tipShift = Math.round(Math.sin(this.tick * 0.45) * 2)
-      const tipShift2 = Math.round(Math.sin(this.tick * 0.45 - 0.8) * 3)
-      // Outer soft ice-cyan glow
-      this.ctx.fillStyle = `rgba(96, 214, 255, ${(0.36 * alphaScale).toFixed(2)})`
-      this.ctx.fillRect(hx - 10, hy - 7, 20, 18)
-      // Crisp 1px deep-teal outline so white soul pops over bright sky or dark walls
-      this.ctx.fillStyle = `rgba(38, 128, 168, ${(0.55 * alphaScale).toFixed(2)})`
-      this.ctx.fillRect(hx - 8, hy - 8, 16, 16)
-      this.ctx.fillRect(hx - 9, hy - 6, 18, 12)
-      // Mid pale cyan body
-      this.ctx.fillStyle = `rgba(196, 245, 255, ${(0.82 * alphaScale).toFixed(2)})`
-      this.ctx.fillRect(hx - 7, hy - 7, 14, 14)
-      this.ctx.fillRect(hx - 8, hy - 5, 16, 10)
-      // Bright pure white soul core
-      this.ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * alphaScale).toFixed(2)})`
-      this.ctx.fillRect(hx - 5, hy - 5, 10, 10)
-      this.ctx.fillRect(hx - 6, hy - 3, 12, 6)
-      // Billowing flame licks rising above head
-      this.ctx.fillStyle = `rgba(196, 245, 255, ${(0.8 * alphaScale).toFixed(2)})`
-      this.ctx.fillRect(hx - 4 + tipShift, hy - 11, 8, 4)
-      this.ctx.fillRect(hx - 2 + tipShift2, hy - 15, 5, 4)
-      this.ctx.fillStyle = `rgba(255, 255, 255, ${(0.9 * alphaScale).toFixed(2)})`
-      this.ctx.fillRect(hx - 2 + tipShift, hy - 10, 4, 3)
-      this.ctx.fillRect(hx - 1 + tipShift2, hy - 14, 2, 3)
-      // Tiny hollow spirit eyes on the escaping soul for comedic horror charm
-      this.ctx.fillStyle = `rgba(42, 92, 122, ${(0.62 * alphaScale).toFixed(2)})`
-      this.ctx.fillRect(hx - 3, hy - 1, 2, 2)
-      this.ctx.fillRect(hx + 2, hy - 1, 2, 2)
-      this.ctx.fillRect(hx - 1, hy + 2, 3, 2)
-
-      // 4 drifting 2x2 spirit sparks
-      for (let s = 0; s < 4; s++) {
-        const sp = ((this.tick + s * 5) % 16) / 16
-        const sx = Math.round(hx + (s % 2 === 0 ? -1 : 1) * (10 + s * 2) + Math.sin(this.tick * 0.3 + s) * 2)
-        const sy = Math.round(hy + 28 - sp * 48)
-        const sa = (1 - Math.abs(sp * 2 - 1)) * 0.88 * alphaScale
-        this.ctx.fillStyle = `rgba(220, 250, 255, ${sa.toFixed(2)})`
-        this.ctx.fillRect(sx, sy, 2, 2)
-      }
-    }
   }
 
   private draw(): void {
@@ -705,18 +1015,31 @@ export class StageRenderer {
     if (bgLayer) {
       this.ctx.drawImage(bgLayer, dxBg - 8, dyBg - 4, STAGE_W + 16, STAGE_H + 8)
     }
+
+    // Diegetic tension dread aura behind Valenti's shoulders
+    this.drawTensionAura(reaction.tension, paletteId, dxChar, dyChar)
+
     if (charLayer) {
       this.ctx.drawImage(charLayer, 128 + dxChar, 22 + dyChar)
     }
     if (tblLayer) {
-      this.ctx.drawImage(tblLayer, dxTbl - 10, 26 + dyTbl, STAGE_W + 20, STAGE_H + 4)
+      this.ctx.drawImage(tblLayer, dxTbl - 10, 12 + dyTbl, STAGE_W + 20, STAGE_H)
     }
+
+    // Diegetic tension glass ripples
+    this.drawGlassTensionRipples(reaction.tension, paletteId, dxTbl, dyTbl)
 
     // Dynamic color-matched embossed medallions for ALL active colors
     this.drawMedallionBank(gameState, dxTbl, dyTbl)
 
     // Dynamic wager row centered on the marble table
     this.drawActiveWagerRow(gameState, paletteId, dxTbl, dyTbl)
+
+    // Diegetic remaining attempts chip stack & pixel counter
+    this.drawRemainingChipStack(gameState, dxTbl, dyTbl)
+
+    // Diegetic armed/spent trap cards on tabletop
+    this.drawTableTrapCards(gameState, dxTbl, dyTbl)
 
     const showSpeedlines =
       activeMood === 'glare' ||

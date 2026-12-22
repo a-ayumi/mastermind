@@ -61,16 +61,39 @@ def main():
             )
             assert not overflow_pc, "Desktop layout has horizontal overflow!"
 
+            # Assert removed chrome elements do not exist on main screen
+            assert page.locator(".top-bar").count() == 0, ".top-bar should be removed!"
+            assert page.locator("#table-props").count() == 0, "#table-props should be removed!"
+            assert page.locator("#trap-status-bar").count() == 0, "#trap-status-bar should be removed!"
+            assert page.locator(".stage-toolbar").count() == 0, ".stage-toolbar should be removed!"
+
+            # Assert .retro-dialog sits BELOW #stage-canvas
+            canvas_box = page.locator("#stage-canvas").bounding_box()
+            dialog_box = page.locator(".retro-dialog").bounding_box()
+            assert canvas_box and dialog_box, "Missing canvas or dialog box!"
+            assert dialog_box["y"] >= canvas_box["y"] + canvas_box["height"] - 2, (
+                f"Dialog overlaps canvas: dialog.y={dialog_box['y']} canvas.bottom={canvas_box['y'] + canvas_box['height']}"
+            )
+
+            # Assert #board-area (history) sits BELOW #breaker-dock
+            dock_box = page.locator("#breaker-dock").bounding_box()
+            board_box = page.locator("#board-area").bounding_box()
+            assert dock_box and board_box, "Missing dock or board box!"
+            assert board_box["y"] >= dock_box["y"] + dock_box["height"] - 2, (
+                f"History board is not below breaker dock: board.y={board_box['y']} dock.bottom={dock_box['y'] + dock_box['height']}"
+            )
+
             # Initial calm (Palette A)
             init_dealer = page.evaluate("window.__mastermind.dealer()")
             assert init_dealer["mood"] == "calm", f"Expected calm, got {init_dealer['mood']}"
+            page.screenshot(path=os.path.join(SHOTS, "v6_pc_clean_A.png"))
 
             # Verify no raw emojis in UI chrome
             body_text = page.locator("#app").text_content() or ""
             for em in ["💣", "🌫", "💨", "🔒"]:
                 assert em not in body_text, f"Found raw emoji {em} in UI!"
 
-            # Trigger trap -> expect smug / J2 auto shift
+            # Trigger trap -> expect trap banner + shrunken chip stack + spent/armed trap cards + J2
             traps = page.evaluate("window.__mastermind.traps()")
             secret = page.evaluate("window.__mastermind.secret()")
             assert len(traps) == 2
@@ -80,32 +103,47 @@ def main():
                 for idx in range(len(secret))
             ]
             page.evaluate("g => window.__mastermind.submit(g)", trap_guess)
-            page.wait_for_timeout(250)
+            page.wait_for_timeout(280)
             assert not page.locator("#trap-alert-banner").is_hidden()
+            page.screenshot(path=os.path.join(SHOTS, "v6_pc_play_J2.png"))
 
-            # Preview the 4 upgraded/new extreme expressions across JoJo palettes
-            page.evaluate("window.__mastermind.setPalette('J3')")
-            page.evaluate("window.__mastermind.previewMood('unhinged')")
-            page.wait_for_timeout(320)
-            page.screenshot(path=os.path.join(SHOTS, "v5_pc_unhinged_J3.png"))
-
-            page.evaluate("window.__mastermind.setPalette('J2')")
-            page.evaluate("window.__mastermind.previewMood('meltdown')")
-            page.wait_for_timeout(320)
-            page.screenshot(path=os.path.join(SHOTS, "v5_pc_meltdown_J2.png"))
-
+            # Check soul_drain & utter_defeat (NO floating soul wisp!)
             page.evaluate("window.__mastermind.setPalette('A')")
             page.evaluate("window.__mastermind.previewMood('soul_drain')")
-            page.wait_for_timeout(360)
-            page.screenshot(path=os.path.join(SHOTS, "v5_pc_souldrain_A.png"))
+            page.wait_for_timeout(340)
+            page.screenshot(path=os.path.join(SHOTS, "v6_pc_souldrain_A.png"))
 
             page.evaluate("window.__mastermind.setPalette('J6')")
             page.evaluate("window.__mastermind.previewMood('utter_defeat')")
-            page.wait_for_timeout(360)
-            page.screenshot(path=os.path.join(SHOTS, "v5_pc_utterdefeat_J6.png"))
+            page.wait_for_timeout(340)
+            page.screenshot(path=os.path.join(SHOTS, "v6_pc_utterdefeat_J6.png"))
 
             page.evaluate("window.__mastermind.setPalette('auto')")
             page.evaluate("window.__mastermind.previewMood(null)")
+
+            # Open consolidated Settings modal via stage corner button
+            page.locator("#btn-open-settings").click()
+            page.wait_for_timeout(220)
+            assert not page.locator("#modal-settings").is_hidden()
+            assert page.locator("#modal-settings .pal-mini-btn").count() == 8
+            assert page.locator("#modal-settings #btn-role-breaker").is_visible()
+            assert page.locator("#modal-settings #btn-role-maker").is_visible()
+            assert page.locator("#modal-settings #btn-give-up").is_visible()
+            assert page.locator("#modal-settings #btn-new-game").is_visible()
+            assert page.locator("#modal-settings #btn-open-stats").is_visible()
+            assert page.locator("#modal-settings #btn-open-gallery").is_visible()
+            assert page.locator("#modal-settings #toggle-crt").is_visible()
+            page.screenshot(path=os.path.join(SHOTS, "v6_pc_settings.png"))
+
+            # Open Gallery via Settings -> verify 11 expression cards
+            page.locator("#btn-open-gallery").click()
+            page.wait_for_timeout(220)
+            assert page.locator("#modal-settings").is_hidden()
+            assert not page.locator("#modal-gallery").is_hidden()
+            assert page.locator(".gal-mood-card").count() == 11, (
+                f"Expected 11 gallery cards, got {page.locator('.gal-mood-card').count()}"
+            )
+            page.locator("#btn-gallery-done").click()
 
             # Win game to verify 3-beat defeat cut-in trigger (meltdown -> soul_drain -> utter_defeat)
             locked2 = page.evaluate("window.__mastermind.state().lockedColors")
@@ -122,15 +160,6 @@ def main():
                 f"Unexpected defeatCutIn: {win_dealer.get('defeatCutIn')}"
             )
 
-            # Open Gallery Modal & verify 11 expression cards render
-            page.locator("#btn-open-gallery").click()
-            page.wait_for_timeout(250)
-            assert page.locator(".gal-mood-card").count() == 11, (
-                f"Expected 11 gallery cards, got {page.locator('.gal-mood-card').count()}"
-            )
-            page.screenshot(path=os.path.join(SHOTS, "v5_pc_gallery.png"))
-            page.locator("#btn-gallery-done").click()
-
             # 2. Mobile Portrait (390x844)
             mctx = browser.new_context(viewport={"width": 390, "height": 844})
             mpage = mctx.new_page()
@@ -143,21 +172,36 @@ def main():
             )
             mpage.goto("http://localhost:4186/", wait_until="networkidle")
             wait_for_stage_preload(mpage)
-            mpage.wait_for_timeout(260)
+            mpage.wait_for_timeout(280)
 
-            mpage.evaluate("window.__mastermind.setPalette('J6')")
-            mpage.evaluate("window.__mastermind.previewMood('utter_defeat')")
-            mpage.wait_for_timeout(320)
+            m_canvas_box = mpage.locator("#stage-canvas").bounding_box()
+            m_dialog_box = mpage.locator(".retro-dialog").bounding_box()
+            assert m_canvas_box and m_dialog_box
+            assert m_dialog_box["y"] >= m_canvas_box["y"] + m_canvas_box["height"] - 2
+            m_dock_box = mpage.locator("#breaker-dock").bounding_box()
+            m_board_box = mpage.locator("#board-area").bounding_box()
+            assert m_dock_box and m_board_box
+            assert m_board_box["y"] >= m_dock_box["y"] + m_dock_box["height"] - 2
+
             sw, iw = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-            assert sw <= iw, f"Mobile defeat overflow: {sw} > {iw}"
-            mpage.screenshot(path=os.path.join(SHOTS, "v5_mob_defeat_J6.png"), full_page=True)
+            assert sw <= iw, f"Mobile clean overflow: {sw} > {iw}"
+            mpage.screenshot(path=os.path.join(SHOTS, "v6_mob_clean_A.png"), full_page=True)
 
+            # Mobile active high-tension play in J3 (with chips depleted + near solve)
+            m_secret = mpage.evaluate("window.__mastermind.secret()")
+            m_near = list(m_secret)
+            m_near[0] = (m_secret[0] + 1) % 6
+            mpage.evaluate("g => window.__mastermind.submit(g)", m_near)
             mpage.evaluate("window.__mastermind.setPalette('J3')")
-            mpage.evaluate("window.__mastermind.previewMood('meltdown')")
             mpage.wait_for_timeout(320)
             sw2, iw2 = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-            assert sw2 <= iw2, f"Mobile meltdown overflow: {sw2} > {iw2}"
-            mpage.screenshot(path=os.path.join(SHOTS, "v5_mob_meltdown_J3.png"), full_page=True)
+            assert sw2 <= iw2, f"Mobile play overflow: {sw2} > {iw2}"
+            mpage.screenshot(path=os.path.join(SHOTS, "v6_mob_play_J3.png"), full_page=True)
+
+            # Mobile Settings modal
+            mpage.locator("#btn-open-settings").click()
+            mpage.wait_for_timeout(240)
+            mpage.screenshot(path=os.path.join(SHOTS, "v6_mob_settings.png"))
 
             browser.close()
     finally:
@@ -170,7 +214,7 @@ def main():
             print("  -", e)
         sys.exit(1)
 
-    print("ALL V5 VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
+    print("ALL V6 VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
 
 
 if __name__ == "__main__":

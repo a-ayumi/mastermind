@@ -10,19 +10,6 @@
   </head>
   <body>
     <div id="app" class="app-shell">
-      <header class="top-bar">
-        <div class="title-group">
-          <h1 class="app-title">MASTERMIND</h1>
-          <span id="rule-summary" class="rule-pill"></span>
-        </div>
-        <div class="header-actions">
-          <button id="btn-open-gallery" class="btn btn-secondary btn-sm" type="button">表情</button>
-          <button id="btn-open-settings" class="btn btn-secondary btn-sm" type="button">設定</button>
-          <button id="btn-open-stats" class="btn btn-secondary btn-sm" type="button">戦績</button>
-          <button id="btn-new-game" class="btn btn-primary btn-sm" type="button">新規</button>
-        </div>
-      </header>
-
       <div class="play-layout">
         <!-- Left / Top: 480x360 Retro Pixel Stage Column -->
         <section id="dealer-stage" class="stage-col" data-mood="calm" aria-label="カイロ・バー賭卓とヴァレンティ">
@@ -30,79 +17,27 @@
             <div id="crt-stage" class="crt-stage is-crt">
               <canvas id="stage-canvas" class="stage-canvas" width="480" height="360"></canvas>
               <div class="crt-scanlines" aria-hidden="true"></div>
-              <div class="retro-dialog">
-                <div class="retro-dialog-head">
-                  <span class="retro-dialog-name">VALENTI</span>
-                  <span id="dealer-mood-tag" class="dealer-mood-tag">余裕・不敵</span>
-                  <span id="dealer-role-label" class="dealer-role-label">出題ディーラー</span>
-                </div>
-                <div class="retro-dialog-body">
-                  <span id="dealer-speech" role="status"></span>
-                  <span id="dialog-cursor" class="retro-cursor" aria-hidden="true">▼</span>
-                </div>
+              <button id="btn-open-settings" class="btn stage-settings-btn" type="button" aria-label="設定を開く">設定</button>
+            </div>
+            <div class="retro-dialog">
+              <div class="retro-dialog-head">
+                <span class="retro-dialog-name">VALENTI</span>
+                <span id="dealer-mood-tag" class="dealer-mood-tag">余裕・不敵</span>
+                <span id="dealer-role-label" class="dealer-role-label">出題ディーラー</span>
+              </div>
+              <div class="retro-dialog-body">
+                <span id="dealer-speech" role="status"></span>
+                <span id="dialog-cursor" class="retro-cursor" aria-hidden="true">▼</span>
               </div>
             </div>
           </div>
-
-          <div class="stage-toolbar">
-            <div id="palette-strip" class="palette-strip" aria-label="配色カラーシフト"></div>
-            <label class="crt-toggle-chip" title="走査線ON/OFF">
-              <input id="toggle-crt" type="checkbox" checked />
-              <span>CRT</span>
-            </label>
-          </div>
-
-          <div id="table-props" class="table-props" aria-label="卓上の状態"></div>
         </section>
 
-        <!-- Right / Bottom: Retro Game Board & Medallion Controls -->
+        <!-- Right / Bottom: Retro Game Board & Medallion Controls (History at very bottom) -->
         <div class="game-col">
-          <nav class="role-bar" aria-label="モード切替">
-            <button id="btn-role-breaker" class="role-tab" type="button">当てる側（解読）</button>
-            <button id="btn-role-maker" class="role-tab" type="button">当てられる側（出題）</button>
-          </nav>
-
-          <section id="assist-bar" class="assist-bar" aria-label="補助メモ">
-            <div class="assist-top-row">
-              <div class="assist-toggles">
-                <label class="toggle-chip">
-                  <input id="toggle-candidates" type="checkbox" />
-                  <span>候補数</span>
-                </label>
-                <label class="toggle-chip">
-                  <input id="toggle-hints" type="checkbox" />
-                  <span>ヒント</span>
-                </label>
-              </div>
-              <div id="candidate-readout" class="candidate-readout mono-text"></div>
-            </div>
-
-            <div id="hint-controls" class="hint-controls">
-              <button id="btn-hint-optimal" class="btn btn-outline btn-sm" type="button">おすすめ手</button>
-              <button id="btn-hint-reveal" class="btn btn-outline btn-sm" type="button">1桁開示</button>
-              <span id="hint-usage-badge" class="hint-usage-badge mono-text"></span>
-            </div>
-
-            <div id="hint-card" class="hint-card" hidden>
-              <div class="hint-card-body">
-                <span id="hint-reason" class="hint-reason"></span>
-                <div id="hint-preview" class="hint-preview"></div>
-              </div>
-              <button id="btn-apply-hint" class="btn btn-primary btn-sm" type="button">入力へ反映</button>
-            </div>
-          </section>
-
-          <section id="trap-status-bar" class="trap-status-bar" aria-label="罠状況"></section>
           <section id="trap-alert-banner" class="trap-alert-banner" role="status" hidden></section>
+          <section id="error-banner" class="error-banner" role="alert" hidden></section>
           <section id="secret-row" class="secret-bar" aria-label="秘密コード"></section>
-
-          <main id="board-area" class="board-area" aria-label="推理履歴">
-            <div class="board-status-row">
-              <span id="attempt-counter" class="mono-text"></span>
-              <span id="board-legend" class="board-legend">金=Hit / 白=Blow</span>
-            </div>
-            <div id="history-list" class="history-list"></div>
-          </main>
 
           <section id="maker-setup-view" class="maker-setup-view" aria-label="出題セットアップ" hidden>
             <div class="maker-card">
@@ -162,8 +97,6 @@
             </div>
           </section>
 
-          <section id="error-banner" class="error-banner" role="alert" hidden></section>
-
           <footer id="breaker-dock" class="input-dock" aria-label="メダルトレイ操作盤">
             <div id="active-row" class="active-row"></div>
             <div id="color-palette" class="color-palette"></div>
@@ -172,7 +105,6 @@
               <button id="btn-clear" class="btn btn-secondary btn-sm" type="button">クリア</button>
               <button id="btn-copy-last" class="btn btn-secondary btn-sm" type="button">前回</button>
               <button id="btn-submit" class="btn btn-primary" type="button">決定</button>
-              <button id="btn-give-up" class="btn btn-danger-outline btn-sm" type="button">降参</button>
             </div>
           </footer>
 
@@ -184,6 +116,44 @@
               <button id="btn-maker-edit" class="btn btn-secondary" type="button">出題し直す</button>
             </div>
           </footer>
+
+          <section id="assist-bar" class="assist-bar" aria-label="補助メモ">
+            <div class="assist-top-row">
+              <div class="assist-toggles">
+                <label class="toggle-chip">
+                  <input id="toggle-candidates" type="checkbox" />
+                  <span>候補数</span>
+                </label>
+                <label class="toggle-chip">
+                  <input id="toggle-hints" type="checkbox" />
+                  <span>ヒント</span>
+                </label>
+              </div>
+              <div id="candidate-readout" class="candidate-readout mono-text"></div>
+            </div>
+
+            <div id="hint-controls" class="hint-controls">
+              <button id="btn-hint-optimal" class="btn btn-outline btn-sm" type="button">おすすめ手</button>
+              <button id="btn-hint-reveal" class="btn btn-outline btn-sm" type="button">1桁開示</button>
+              <span id="hint-usage-badge" class="hint-usage-badge mono-text"></span>
+            </div>
+
+            <div id="hint-card" class="hint-card" hidden>
+              <div class="hint-card-body">
+                <span id="hint-reason" class="hint-reason"></span>
+                <div id="hint-preview" class="hint-preview"></div>
+              </div>
+              <button id="btn-apply-hint" class="btn btn-primary btn-sm" type="button">入力へ反映</button>
+            </div>
+          </section>
+
+          <main id="board-area" class="board-area" aria-label="選択の履歴">
+            <div class="board-status-row">
+              <span id="attempt-counter" class="mono-text"></span>
+              <span id="board-legend" class="board-legend">金=Hit / 白=Blow</span>
+            </div>
+            <div id="history-list" class="history-list"></div>
+          </main>
         </div>
       </div>
     </div>
@@ -212,14 +182,39 @@
       </div>
     </div>
 
-    <!-- Settings Modal -->
+    <!-- Settings Modal (Consolidated Menu, Role, Palette, CRT & Rules) -->
     <div id="modal-settings" class="modal-backdrop" hidden>
       <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="modal-header">
-          <h2 id="settings-title" class="modal-title">ルール設定</h2>
+          <h2 id="settings-title" class="modal-title">設定・メニュー</h2>
           <button id="btn-settings-close" class="btn btn-secondary btn-sm" type="button">✕</button>
         </div>
         <div class="modal-body">
+          <div class="settings-section">
+            <div class="section-label">メニュー・対局操作</div>
+            <div id="rule-summary" class="settings-rule-summary"></div>
+            <div class="settings-action-grid">
+              <button id="btn-new-game" class="btn btn-primary btn-sm" type="button">新規ゲーム</button>
+              <button id="btn-give-up" class="btn btn-danger-outline btn-sm" type="button">降参</button>
+              <button id="btn-open-stats" class="btn btn-secondary btn-sm" type="button">戦績・記録</button>
+              <button id="btn-open-gallery" class="btn btn-secondary btn-sm" type="button">表情ギャラリー</button>
+            </div>
+          </div>
+          <div class="settings-section">
+            <div class="section-label">対戦モード（ロール）</div>
+            <div class="role-bar" aria-label="モード切替">
+              <button id="btn-role-breaker" class="role-tab" type="button">当てる側（解読）</button>
+              <button id="btn-role-maker" class="role-tab" type="button">当てられる側（出題）</button>
+            </div>
+          </div>
+          <div class="settings-section">
+            <div class="section-label">画面・カラーシフト</div>
+            <div id="palette-strip" class="settings-palette-grid" aria-label="配色カラーシフト"></div>
+            <label class="form-row form-row-check">
+              <span>CRT 走査線エフェクト</span>
+              <input id="toggle-crt" type="checkbox" checked />
+            </label>
+          </div>
           <div class="settings-section">
             <div class="section-label">難易度プリセット</div>
             <div id="preset-buttons" class="preset-grid"></div>
@@ -263,9 +258,9 @@
             <div id="settings-total-space" class="settings-preview"></div>
           </div>
         </div>
-        <div class="modal-footer">
-          <button id="btn-settings-cancel" class="btn btn-secondary" type="button">キャンセル</button>
-          <button id="btn-settings-apply" class="btn btn-primary" type="button">適用して新規開始</button>
+        <div class="modal-footer modal-footer-between">
+          <button id="btn-settings-cancel" class="btn btn-secondary" type="button">閉じる</button>
+          <button id="btn-settings-apply" class="btn btn-primary" type="button">ルール適用して新規</button>
         </div>
       </div>
     </div>

@@ -40,11 +40,7 @@ import {
   evaluateDealerReaction,
 } from './ui/dealer.ts'
 import type { DealerMood, DealerReaction } from './ui/dealer.ts'
-import {
-  createTensionGlassProp,
-  createTrapDeckProp,
-  createTrapIconSvg,
-} from './ui/props.ts'
+import { createTrapIconSvg } from './ui/props.ts'
 import { StageRenderer } from './ui/stageCanvas.ts'
 import type { PreloadEntry } from './ui/stageCanvas.ts'
 
@@ -203,7 +199,6 @@ const dealerRoleLabelEl = getEl<HTMLSpanElement>('dealer-role-label')
 const dealerSpeechEl = getEl<HTMLSpanElement>('dealer-speech')
 const paletteStripEl = getEl<HTMLDivElement>('palette-strip')
 const toggleCrtEl = getEl<HTMLInputElement>('toggle-crt')
-const tablePropsEl = getEl<HTMLDivElement>('table-props')
 
 const assistBarEl = getEl<HTMLElement>('assist-bar')
 const toggleCandidates = getEl<HTMLInputElement>('toggle-candidates')
@@ -218,7 +213,6 @@ const hintReasonEl = getEl<HTMLSpanElement>('hint-reason')
 const hintPreviewEl = getEl<HTMLDivElement>('hint-preview')
 const btnApplyHint = getEl<HTMLButtonElement>('btn-apply-hint')
 
-const trapStatusBarEl = getEl<HTMLElement>('trap-status-bar')
 const trapAlertBannerEl = getEl<HTMLElement>('trap-alert-banner')
 const secretRowEl = getEl<HTMLElement>('secret-row')
 
@@ -357,25 +351,6 @@ function renderPaletteStrip(): void {
   paletteStripEl.replaceChildren(...btns)
 }
 
-function createPropTile(icon: HTMLElement | SVGSVGElement, label: string, value: string): HTMLElement {
-  const wrap = document.createElement('div')
-  wrap.className = 'prop-item'
-  wrap.appendChild(icon)
-
-  const cap = document.createElement('div')
-  cap.className = 'prop-caption'
-  const lbl = document.createElement('span')
-  lbl.className = 'prop-label'
-  lbl.textContent = label
-  const val = document.createElement('span')
-  val.className = 'prop-val'
-  val.textContent = value
-  cap.appendChild(lbl)
-  cap.appendChild(val)
-  wrap.appendChild(cap)
-  return wrap
-}
-
 function renderStageAndProps(state: GameState, triggerFlash = false): void {
   const baseReaction = evaluateDealerReaction(state)
   const effectivePalette = resolveEffectivePalette(baseReaction)
@@ -407,25 +382,6 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
       forcedMood,
     },
     { triggerFlash },
-  )
-
-  const remainingAttempts = Math.max(0, state.config.maxAttempts - state.attemptsUsed)
-  const chipLabel = state.role === 'maker' ? 'AI残手番' : '残メダル'
-  const chipValue = `${remainingAttempts}/${state.config.maxAttempts}`
-  const tensionLabels: readonly string[] = ['静', '警戒', '動揺', '限界']
-
-  const miniCoin = createCoinImage(remainingAttempts <= 2 ? 0 : 2)
-  miniCoin.style.width = '20px'
-  miniCoin.style.height = '20px'
-
-  tablePropsEl.replaceChildren(
-    createPropTile(miniCoin, chipLabel, chipValue),
-    createPropTile(createTensionGlassProp(reaction.tension), '気迫', tensionLabels[reaction.tension]!),
-    createPropTile(
-      createTrapDeckProp(state.armedTrapCount, state.totalTraps),
-      '罠札',
-      state.totalTraps > 0 ? `${state.armedTrapCount}/${state.totalTraps}` : 'なし',
-    ),
   )
 }
 
@@ -480,55 +436,27 @@ function renderAssist(state: GameState): void {
   }
 }
 
-function renderTrapStatusAndAlert(state: GameState): void {
-  if (state.role === 'maker' && state.phase === 'setup') {
-    trapStatusBarEl.hidden = true
+function renderTrapAlert(state: GameState): void {
+  if (
+    (state.role === 'maker' && state.phase === 'setup') ||
+    state.lastTriggeredTraps.length === 0
+  ) {
     trapAlertBannerEl.hidden = true
+    trapAlertBannerEl.replaceChildren()
     return
   }
 
-  trapStatusBarEl.hidden = false
-  const statusPill = document.createElement('span')
-  statusPill.className = 'trap-status-pill mono-text'
-  statusPill.appendChild(createTrapDeckProp(state.armedTrapCount, state.totalTraps))
-  const statusText = document.createElement('span')
-  statusText.textContent =
-    state.totalTraps === 0
-      ? '罠: なし'
-      : `罠: 未発動 ${state.armedTrapCount}/${state.totalTraps}`
-  statusPill.appendChild(statusText)
-
-  const children: HTMLElement[] = [statusPill]
-  if (state.lockedColors.length > 0) {
-    const lockPill = document.createElement('span')
-    lockPill.className = 'trap-lock-pill'
-    lockPill.appendChild(createTrapIconSvg('lock_color', 12))
-    const lockedNames = state.lockedColors
-      .map((c) => `${getPaletteColor(c).label}:${getPaletteColor(c).name}`)
-      .join('・')
-    const txt = document.createElement('span')
-    txt.textContent = `封印中: ${lockedNames}`
-    lockPill.appendChild(txt)
-    children.push(lockPill)
-  }
-  trapStatusBarEl.replaceChildren(...children)
-
-  if (state.lastTriggeredTraps.length === 0) {
-    trapAlertBannerEl.hidden = true
-    trapAlertBannerEl.replaceChildren()
-  } else {
-    trapAlertBannerEl.hidden = false
-    const lines = state.lastTriggeredTraps.map((ev) => {
-      const line = document.createElement('div')
-      line.className = 'trap-alert-line'
-      line.appendChild(createTrapIconSvg(ev.type, 14))
-      const span = document.createElement('span')
-      span.textContent = formatTrapEffectNoEmoji(ev.effectSummary)
-      line.appendChild(span)
-      return line
-    })
-    trapAlertBannerEl.replaceChildren(...lines)
-  }
+  trapAlertBannerEl.hidden = false
+  const lines = state.lastTriggeredTraps.map((ev) => {
+    const line = document.createElement('div')
+    line.className = 'trap-alert-line'
+    line.appendChild(createTrapIconSvg(ev.type, 14))
+    const span = document.createElement('span')
+    span.textContent = formatTrapEffectNoEmoji(ev.effectSummary)
+    line.appendChild(span)
+    return line
+  })
+  trapAlertBannerEl.replaceChildren(...lines)
 }
 
 function renderSecretBar(state: GameState): void {
@@ -640,7 +568,7 @@ function renderHistory(state: GameState): void {
     empty.textContent =
       state.role === 'maker'
         ? '「AIに1手進める」または「自動進行」でAIの推理を開始。'
-        : '下のメダルトレイ（または数字キー 1〜0）で並べて「決定」。'
+        : '上のメダルトレイ（または数字キー 1〜0）で並べて「決定」。'
     historyListEl.replaceChildren(empty)
     lastRenderedHistoryLen = 0
     return
@@ -1078,7 +1006,7 @@ function render(state: GameState, triggerFlash = false): void {
   renderRoleBar(state)
   renderStageAndProps(state, triggerFlash)
   renderAssist(state)
-  renderTrapStatusAndAlert(state)
+  renderTrapAlert(state)
   renderSecretBar(state)
   renderHistory(state)
   renderMakerSetupView(state)
@@ -1219,7 +1147,12 @@ function renderSettingsModal(): void {
 }
 
 function openSettingsModal(): void {
-  draftConfig = { ...engine.getState().config }
+  const state = engine.getState()
+  draftConfig = { ...state.config }
+  btnGiveUp.disabled = state.role !== 'breaker' || state.status !== 'playing'
+  renderRoleBar(state)
+  renderPaletteStrip()
+  toggleCrtEl.checked = visualPrefs.crt
   renderSettingsModal()
   modalSettings.hidden = false
 }
@@ -1438,16 +1371,18 @@ toggleCrtEl.addEventListener('change', () => {
   crtStageEl.classList.toggle('is-crt', visualPrefs.crt)
 })
 
-// Wire Role bar
+// Wire Role bar (inside Settings)
 btnRoleBreaker.addEventListener('click', () => {
   stopAiAuto()
   forcedMood = null
   engine.setRole('breaker')
+  closeSettingsModal()
 })
 btnRoleMaker.addEventListener('click', () => {
   stopAiAuto()
   forcedMood = null
   engine.setRole('maker')
+  closeSettingsModal()
 })
 
 // Wire Assist & Breaker
@@ -1470,11 +1405,13 @@ btnSubmit.addEventListener('click', () => {
 btnGiveUp.addEventListener('click', () => {
   forcedMood = null
   engine.giveUp()
+  closeSettingsModal()
 })
 btnNewGame.addEventListener('click', () => {
   stopAiAuto()
   forcedMood = null
   engine.startNewGame()
+  closeSettingsModal()
 })
 
 // Wire Maker setup
@@ -1553,8 +1490,11 @@ btnMakerEdit.addEventListener('click', () => {
   engine.returnToMakerSetup()
 })
 
-// Wire Gallery modal
-btnOpenGallery.addEventListener('click', openGalleryModal)
+// Wire Gallery modal (opened from Settings)
+btnOpenGallery.addEventListener('click', () => {
+  closeSettingsModal()
+  openGalleryModal()
+})
 btnGalleryClose.addEventListener('click', closeGalleryModal)
 btnGalleryDone.addEventListener('click', closeGalleryModal)
 btnGalleryClearMood.addEventListener('click', () => {
@@ -1599,8 +1539,11 @@ btnSettingsApply.addEventListener('click', () => {
   closeSettingsModal()
 })
 
-// Wire Stats modal
-btnOpenStats.addEventListener('click', openStatsModal)
+// Wire Stats modal (opened from Settings)
+btnOpenStats.addEventListener('click', () => {
+  closeSettingsModal()
+  openStatsModal()
+})
 btnStatsClose.addEventListener('click', closeStatsModal)
 btnStatsDone.addEventListener('click', closeStatsModal)
 modalStats.addEventListener('click', (e) => {

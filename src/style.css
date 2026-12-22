@@ -100,56 +100,6 @@ label,
   gap: 8px;
 }
 
-/* Header */
-.top-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 6px 10px;
-  background: var(--ui-panel);
-  border: 2px solid var(--ink);
-  box-shadow:
-    inset 0 0 0 2px var(--ui-border),
-    inset 0 0 0 3px var(--ink),
-    var(--px-shadow);
-}
-
-.title-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.app-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  color: var(--ui-border);
-  text-shadow: 2px 2px 0 var(--ink);
-}
-
-.rule-pill {
-  font-size: 10.5px;
-  color: var(--ui-text);
-  background: rgba(0, 0, 0, 0.38);
-  border: 1px solid var(--ui-border-dim);
-  padding: 2px 7px;
-  font-family: var(--font-mono);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
-
 /* Retro Beveled Buttons */
 .btn {
   appearance: none;
@@ -201,6 +151,15 @@ label,
   background: var(--ui-danger-bg);
   color: var(--ui-danger-text);
   box-shadow: inset 0 0 0 1px var(--ui-danger-border), 2px 2px 0 var(--ink);
+}
+
+.rule-pill {
+  font-size: 10.5px;
+  color: var(--ui-text);
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid var(--ui-border-dim);
+  padding: 2px 7px;
+  font-family: var(--font-mono);
 }
 
 /* Responsive Workspace Grid */
@@ -260,12 +219,18 @@ label,
   cursor: crosshair;
 }
 
-@media (max-width: 919px) {
-  .crt-stage {
-    max-height: 295px;
-    margin: 0 auto;
-    aspect-ratio: 4 / 3;
-  }
+.stage-settings-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 6;
+  padding: 3px 9px;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--ui-panel) 90%, #000);
+  color: var(--ui-border);
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ui-border), 2px 2px 0 rgba(0, 0, 0, 0.85);
+  cursor: pointer;
 }
 
 .stage-canvas {
@@ -310,22 +275,17 @@ label,
   animation: stageShiftFlash 220ms steps(4, end);
 }
 
-/* In-frame Retro Dialogue Box */
+/* Docked Retro Dialogue Box BELOW stage so the whole tabletop stays visible */
 .retro-dialog {
-  position: absolute;
-  left: 2%;
-  right: 2%;
-  bottom: 2%;
-  background: color-mix(in srgb, var(--ui-panel) 94%, #000);
+  margin-top: 5px;
+  background: var(--ui-panel);
   border: 2px solid var(--ink);
   box-shadow:
     inset 0 0 0 2px var(--ui-border),
-    inset 0 0 0 3px var(--ink),
-    2px 2px 0 rgba(0, 0, 0, 0.8);
+    inset 0 0 0 3px var(--ink);
   padding: 5px 8px 4px;
   color: var(--ui-text);
   font-family: var(--font-display);
-  pointer-events: none;
 }
 
 .retro-dialog-head {
@@ -381,39 +341,34 @@ label,
   to { visibility: hidden; }
 }
 
-/* Stage Toolbar (Palette Switcher + CRT toggle) */
-.stage-toolbar {
-  display: flex;
-  align-items: center;
+/* Consolidated Settings Controls */
+.settings-rule-summary {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ui-text);
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid var(--ui-border-dim);
+  padding: 4px 7px;
+}
+
+.settings-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  background: var(--ui-panel);
-  border: 2px solid var(--ink);
-  box-shadow: inset 0 0 0 1px var(--ui-border-dim), var(--px-shadow);
-  padding: 4px 6px;
-  min-width: 0;
-  max-width: 100%;
 }
 
-.palette-strip {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.palette-strip::-webkit-scrollbar {
-  display: none;
+.settings-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .pal-mini-btn {
   appearance: none;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 900;
-  padding: 3px 5px;
+  padding: 5px 4px;
   border: 2px solid var(--ink);
   background: var(--ui-panel-alt);
   color: var(--ui-text);
@@ -421,8 +376,8 @@ label,
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  flex-shrink: 0;
 }
 
 .pal-mini-btn.is-active {
@@ -436,76 +391,7 @@ label,
   height: 8px;
   border: 1px solid #000;
   display: inline-block;
-}
-
-.crt-toggle-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 800;
-  color: var(--ui-muted);
-  cursor: pointer;
   flex-shrink: 0;
-}
-
-.crt-toggle-chip input {
-  accent-color: var(--ui-accent);
-  margin: 0;
-}
-
-/* Tabletop Props Telemetry Row */
-.table-props {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.prop-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 7px;
-  background: var(--ui-panel);
-  border: 2px solid var(--ink);
-  box-shadow: inset 0 0 0 1px var(--ui-border-dim), var(--px-shadow);
-  min-width: 0;
-}
-
-.prop-svg {
-  flex-shrink: 0;
-}
-
-.prop-glass.is-rippling {
-  animation: glassTremble 0.25s steps(2) infinite;
-}
-
-@keyframes glassTremble {
-  0% { transform: translateX(0); }
-  50% { transform: translateX(1px); }
-  100% { transform: translateX(0); }
-}
-
-.prop-caption {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-  min-width: 0;
-}
-
-.prop-label {
-  font-size: 9.5px;
-  color: var(--ui-muted);
-  white-space: nowrap;
-}
-
-.prop-val {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 900;
-  color: var(--ui-border);
-  white-space: nowrap;
 }
 
 /* Game Column (Right on PC, Bottom on Mobile) */
@@ -631,36 +517,6 @@ label,
 }
 
 /* Traps & Alerts */
-.trap-status-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.trap-status-pill,
-.trap-lock-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 800;
-  padding: 3px 8px;
-  border: 2px solid var(--ink);
-  box-shadow: var(--px-shadow);
-}
-
-.trap-status-pill {
-  background: var(--ui-card-back);
-  color: #fff6e0;
-}
-
-.trap-lock-pill {
-  background: var(--ui-danger-bg);
-  color: var(--ui-danger-text);
-  border-color: var(--ui-danger-border);
-}
-
 .trap-alert-banner {
   background: var(--ui-danger-bg);
   color: var(--ui-danger-text);
@@ -1056,7 +912,7 @@ label,
 
 .control-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1.6fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr 1.8fr;
   gap: 5px;
 }
 
