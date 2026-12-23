@@ -244,7 +244,7 @@ label,
   position: relative;
   width: 100%;
   max-width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 480 / 448;
   overflow: hidden;
   background: #07050b;
   border: 2px solid #000;

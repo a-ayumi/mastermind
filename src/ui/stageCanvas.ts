@@ -28,7 +28,7 @@ import {
 import type { TableActionButtonRect, TableActionId } from './tablePropsPx.ts'
 
 export const STAGE_W = 480
-export const STAGE_H = 360
+export const STAGE_H = 448
 
 export interface PreloadEntry {
   readonly src: string
@@ -339,8 +339,8 @@ export class StageRenderer {
     const dyTbl = Math.round(this.smoothY * 4)
     const bank = this.getMedallionBankLayout(gs, dxTbl, dyTbl)
     const len = gs.config.codeLength
-    const rx = len >= 6 ? 11.4 : len === 5 ? 12.6 : 14.0
-    const ry = len >= 6 ? 6.0 : len === 5 ? 6.6 : 7.4
+    const rx = len >= 6 ? 17.0 : len === 5 ? 19.2 : 22.0
+    const ry = len >= 6 ? 10.2 : len === 5 ? 11.4 : 13.0
     const slots = Array.from({ length: len }, (_, slotIndex) => {
       const [cx, cy] = this.getWagerSlotPos(len, slotIndex, dxTbl, dyTbl)
       return { slotIndex, cx, cy, rx, ry }
@@ -704,8 +704,8 @@ export class StageRenderer {
   }
 
   /**
-   * Computes tappable thick antique coin positions right in the DEAD CENTER of the marble table
-   * for effortless mobile thumb play (4..6 colors in 1 wide centered row, 7..10 colors in 2 centered rows).
+   * Computes huge, thick, thumb-friendly antique coin positions right in the DEAD CENTER
+   * of the expanded 480x448 marble tabletop (2 centered rows so every emblem & scratch shines!).
    */
   private getMedallionBankLayout(
     state: GameState,
@@ -714,38 +714,18 @@ export class StageRenderer {
   ): BankMedallionSpot[] {
     const count = Math.max(4, Math.min(10, state.config.colorCount))
     const lockedSet = new Set<ColorId>(state.lockedColors)
-    const centerX = 256
-    const spots: BankMedallionSpot[] = []
-
-    if (count <= 6) {
-      const rx = count <= 4 ? 19.5 : 18.0
-      const ry = count <= 4 ? 10.6 : 9.8
-      const stepX = count <= 4 ? 50 : count === 5 ? 46 : 42.5
-      const startX = centerX - ((count - 1) * stepX) / 2
-      const baseY = 294
-      for (let i = 0; i < count; i++) {
-        const cx = startX + i * stepX + dx
-        // Gentle perspective arc following the round marble table
-        const rel = (i - (count - 1) / 2) / Math.max(1, (count - 1) / 2)
-        const cy = baseY - Math.round((1 - rel * rel) * 3) + dy
-        const isLocked = lockedSet.has(i)
-        const stackHeight = isLocked ? 1 : 2
-        const topY = cy - (stackHeight - 1) * 5.2
-        spots.push({ colorId: i, cx, cy, topY, rx, ry, stackHeight })
-      }
-      return spots
-    }
-
-    // 7..10 colors: 2 centered rows
+    const centerX = 248
     const backCount = Math.ceil(count / 2)
     const frontCount = count - backCount
     const cols = Math.max(backCount, frontCount)
-    const rx = cols >= 5 ? 15.2 : 16.8
-    const ry = cols >= 5 ? 8.4 : 9.2
-    const stepX = cols >= 5 ? 42 : 46
-    const backY = 278
-    const frontY = 307
 
+    const rx = cols >= 5 ? 21.5 : cols === 4 ? 25.0 : 29.5
+    const ry = cols >= 5 ? 13.0 : cols === 4 ? 15.2 : 18.0
+    const stepX = cols >= 5 ? 52 : cols === 4 ? 64 : 80
+    const backY = 308
+    const frontY = 366
+
+    const spots: BankMedallionSpot[] = []
     for (let i = 0; i < count; i++) {
       const isBack = i < backCount
       const colIdx = isBack ? i : i - backCount
@@ -755,27 +735,27 @@ export class StageRenderer {
       const cy = (isBack ? backY : frontY) + dy
       const isLocked = lockedSet.has(i)
       const stackHeight = isLocked ? 1 : 2
-      const topY = cy - (stackHeight - 1) * 4.5
+      const topY = cy - (stackHeight - 1) * 6.5
       spots.push({ colorId: i, cx, cy, topY, rx, ry, stackHeight })
     }
     return spots
   }
 
   /**
-   * Computes centered front-rim brass tabletop action buttons for Breaker mode.
+   * Computes large centered front-rim brass tabletop action buttons for Breaker mode.
    */
   private getTableActionButtons(state: GameState): TableActionButtonRect[] {
     if (state.role !== 'breaker') return []
-    const y = 333
-    const h = 22
+    const y = 412
+    const h = 28
     if (state.status !== 'playing') {
       return [
         {
           id: 'play_again',
           label: 'もう1回対戦',
-          x: 164,
+          x: 146,
           y,
-          w: 168,
+          w: 188,
           h,
           primary: true,
           readyGlow: true,
@@ -785,15 +765,15 @@ export class StageRenderer {
     const hasAnyInput = state.currentGuess.some((c) => c !== null)
     const isFull = state.currentGuess.every((c) => c !== null)
     return [
-      { id: 'backspace', label: '戻す', x: 118, y, w: 60, h, disabled: !hasAnyInput },
-      { id: 'clear', label: 'クリア', x: 183, y, w: 60, h, disabled: !hasAnyInput },
-      { id: 'copy', label: '前回', x: 248, y, w: 60, h, disabled: state.history.length === 0 },
+      { id: 'backspace', label: '戻す', x: 24, y, w: 80, h, disabled: !hasAnyInput },
+      { id: 'clear', label: 'クリア', x: 112, y, w: 80, h, disabled: !hasAnyInput },
+      { id: 'copy', label: '前回', x: 200, y, w: 80, h, disabled: state.history.length === 0 },
       {
         id: 'submit',
         label: '決 定',
-        x: 314,
+        x: 290,
         y,
-        w: 132,
+        w: 166,
         h,
         primary: true,
         disabled: !isFull,
@@ -840,10 +820,10 @@ export class StageRenderer {
 
       for (let h = 0; h < spot.stackHeight; h++) {
         const isTop = h === spot.stackHeight - 1
-        const lift = isTop ? (isPressed ? 2 : isHov ? -3 : 0) : 0
-        const my = spot.cy - h * 5.2 + lift
+        const lift = isTop ? (isPressed ? 2 : isHov ? -4 : 0) : 0
+        const my = spot.cy - h * 6.5 + lift
         if (isDupBlocked && isTop) this.ctx.globalAlpha = 0.45
-        drawTableMedallion(this.ctx, cid, spot.cx, my, spot.rx, spot.ry, 7.2, {
+        drawTableMedallion(this.ctx, cid, spot.cx, my, spot.rx, spot.ry, 10.5, {
           locked: isTop && isLocked,
           highlight: isTop && isHov,
           numeral: isTop ? String(cid + 1) : '',
@@ -853,12 +833,12 @@ export class StageRenderer {
 
         // Telegraphed crimson/gold danger glint above color-hinted antique coin
         if (isTop && hasColorTrapHint && !isLocked && (this.tick % 16 < 10)) {
-          const gy = Math.round(my - spot.ry - 4)
+          const gy = Math.round(my - spot.ry - 5)
           const gx = Math.round(spot.cx)
           this.ctx.fillStyle = '#09060d'
-          this.ctx.fillRect(gx - 2, gy - 1, 5, 4)
+          this.ctx.fillRect(gx - 3, gy - 1, 7, 5)
           this.ctx.fillStyle = this.tick % 8 < 4 ? '#ff4d63' : '#ffe47a'
-          this.ctx.fillRect(gx - 1, gy, 3, 2)
+          this.ctx.fillRect(gx - 2, gy, 5, 3)
         }
       }
     }
@@ -868,11 +848,11 @@ export class StageRenderer {
    * Computes center (x, y) for a given wager slot index on the marble table.
    */
   private getWagerSlotPos(len: number, idx: number, dx: number, dy: number): [number, number] {
-    const spacing = len >= 6 ? 29 : len === 5 ? 34 : 40
+    const spacing = len >= 6 ? 40 : len === 5 ? 46 : 54
     const totalW = (len - 1) * spacing
     const centerX = 256
     const startX = centerX - totalW / 2
-    const baseY = 232
+    const baseY = 236
     const cx = startX + idx * spacing + dx
     const cy = baseY + (idx === 0 || idx === len - 1 ? -1 : 1) + dy
     return [cx, cy]
@@ -935,10 +915,10 @@ export class StageRenderer {
         .map((h) => h.value),
     )
 
-    const rx = len >= 6 ? 12.6 : len === 5 ? 14.0 : 15.8
-    const ry = len >= 6 ? 6.8 : len === 5 ? 7.6 : 8.5
+    const rx = len >= 6 ? 17.0 : len === 5 ? 19.2 : 22.0
+    const ry = len >= 6 ? 10.2 : len === 5 ? 11.4 : 13.0
     const centerX = 256
-    const baseY = 232
+    const baseY = 236
 
     for (let i = 0; i < len; i++) {
       const cid = slots[i] ?? null
@@ -948,7 +928,7 @@ export class StageRenderer {
       if (this.coinDropFx && this.coinDropFx.slotIndex === i && cid !== null) {
         dropProgress = this.coinDropFx.tick / this.coinDropFx.duration
         if (dropProgress < 0.35) {
-          dropY = -Math.round((1 - dropProgress / 0.35) * 14)
+          dropY = -Math.round((1 - dropProgress / 0.35) * 16)
         } else if (dropProgress < 0.65) {
           dropY = -Math.round(Math.sin(((dropProgress - 0.35) / 0.3) * Math.PI) * 3)
         }
@@ -962,22 +942,22 @@ export class StageRenderer {
 
       // Telegraphed crimson/gold warning tick beneath slot-hinted position
       if (slotHintSet.has(i)) {
-        const wy = Math.round(baseCy + ry + 7)
+        const wy = Math.round(baseCy + ry + 9)
         const wx = Math.round(cx)
         this.ctx.fillStyle = '#09060d'
-        this.ctx.fillRect(wx - 4, wy - 1, 9, 3)
+        this.ctx.fillRect(wx - 5, wy - 1, 11, 3)
         this.ctx.fillStyle = this.tick % 14 < 7 ? '#ff4d63' : '#f0c452'
-        this.ctx.fillRect(wx - 3, wy, 7, 1)
+        this.ctx.fillRect(wx - 4, wy, 9, 1)
       }
 
       if (cid === null) {
-        drawTableMedallion(this.ctx, 0, cx, cy, rx, ry, 2.4, {
+        drawTableMedallion(this.ctx, 0, cx, cy, rx, ry, 2.6, {
           empty: true,
           highlight: i === highlightIdx || isHovSlot,
           numeral: String(i + 1),
         })
       } else {
-        drawTableMedallion(this.ctx, cid, cx, cy, rx, ry, 6.8, {
+        drawTableMedallion(this.ctx, cid, cx, cy, rx, ry, 8.6, {
           highlight: i === highlightIdx || isHovSlot,
           faceStyle,
         })
@@ -988,18 +968,18 @@ export class StageRenderer {
 
       // Bouncing golden pixel arrow above the currently selected input slot
       if (i === highlightIdx && state.status === 'playing') {
-        const bob = Math.round(Math.sin(this.tick * 0.28) * 1.5)
+        const bob = Math.round(Math.sin(this.tick * 0.28) * 1.8)
         const ax = Math.round(cx)
-        const ay = Math.round(baseCy - ry - 9 + bob)
+        const ay = Math.round(baseCy - ry - 10 + bob)
         this.ctx.fillStyle = '#09060d'
-        this.ctx.fillRect(ax - 4, ay - 1, 9, 3)
-        this.ctx.fillRect(ax - 3, ay + 2, 7, 2)
-        this.ctx.fillRect(ax - 1, ay + 4, 3, 2)
+        this.ctx.fillRect(ax - 5, ay - 1, 11, 3)
+        this.ctx.fillRect(ax - 4, ay + 2, 9, 2)
+        this.ctx.fillRect(ax - 2, ay + 4, 5, 2)
         this.ctx.fillStyle = '#ffe885'
-        this.ctx.fillRect(ax - 3, ay, 7, 1)
-        this.ctx.fillRect(ax - 2, ay + 1, 5, 1)
-        this.ctx.fillRect(ax - 1, ay + 2, 3, 1)
-        this.ctx.fillRect(ax, ay + 3, 1, 1)
+        this.ctx.fillRect(ax - 4, ay, 9, 1)
+        this.ctx.fillRect(ax - 3, ay + 1, 7, 1)
+        this.ctx.fillRect(ax - 2, ay + 2, 5, 1)
+        this.ctx.fillRect(ax - 1, ay + 3, 3, 1)
       }
     }
 
@@ -1009,10 +989,10 @@ export class StageRenderer {
         state.status === 'won'
           ? `完全勝利！ (${state.history.length}手)`
           : '敗北・正解メダル'
-      const bw = 114
-      const bh = 16
+      const bw = 128
+      const bh = 18
       const bx = Math.round(centerX + dx - bw / 2)
-      const by = Math.round(baseY + dy - 31)
+      const by = Math.round(baseY + dy - 35)
       this.ctx.fillStyle = '#09060d'
       this.ctx.fillRect(bx, by, bw, bh)
       this.ctx.fillStyle = state.status === 'won' ? '#f0c65a' : pal.theme.dangerBorder
@@ -1022,9 +1002,9 @@ export class StageRenderer {
       this.ctx.save()
       this.ctx.textAlign = 'center'
       this.ctx.textBaseline = 'middle'
-      this.ctx.font = '900 10px "Hiragino Sans", "Noto Sans JP", sans-serif'
+      this.ctx.font = '900 11px "Hiragino Sans", "Noto Sans JP", sans-serif'
       this.ctx.fillStyle = state.status === 'won' ? '#fff3bd' : '#ffd0d8'
-      this.ctx.fillText(label, Math.round(centerX + dx), by + 8.5)
+      this.ctx.fillText(label, Math.round(centerX + dx), by + 9.5)
       this.ctx.restore()
     }
 
@@ -1211,10 +1191,10 @@ export class StageRenderer {
     this.ctx.fillRect(0, 0, STAGE_W, STAGE_H)
 
     if (bgLayer) {
-      this.ctx.drawImage(bgLayer, dxBg - 8, dyBg - 4, STAGE_W + 16, STAGE_H + 8)
+      this.ctx.drawImage(bgLayer, dxBg - 8, dyBg - 4, STAGE_W + 16, 368)
     }
 
-    // High-craft 1px CPS-2 pixel tension aura behind Valenti's shoulders
+    // High-craft 1px CPS-2 pixel tension aura behind dealer's shoulders
     drawPixelTensionAura(
       this.ctx,
       reaction.tension,
@@ -1233,7 +1213,24 @@ export class StageRenderer {
       this.ctx.drawImage(charLayer, cx, cy, cw, ch)
     }
     if (tblLayer) {
-      this.ctx.drawImage(tblLayer, dxTbl - 10, 12 + dyTbl, STAGE_W + 20, STAGE_H)
+      // Seamless 3-slice vertical expansion of table_clean.png (360 -> 448):
+      // 1) Top 0..324 (glasses, tray, full notepad & pencil, cards, upper marble) 1:1
+      const tw = tblLayer.width
+      const th = tblLayer.height
+      const topH = 324
+      const rimH = 36
+      const dstX = dxTbl - 10
+      const dstW = STAGE_W + 20
+      const topDstY = 12 + dyTbl
+      const rimDstY = STAGE_H - rimH + dyTbl
+      // 2) Clean lower marble surface filled from pure center marble swatch (no notepad/pencil streaks)
+      const midDstY = topDstY + topH - 4
+      const midDstH = Math.max(1, rimDstY - midDstY + 4)
+      this.ctx.drawImage(tblLayer, 190, 298, 160, 12, dstX, midDstY, dstW, midDstH)
+      // Draw top 1:1 over the seam edge so notepad/pencil sit cleanly on top
+      this.ctx.drawImage(tblLayer, 0, 0, tw, topH, dstX, topDstY, dstW, topH)
+      // 3) Original curved brass tabletop front rim anchored cleanly at bottom
+      this.ctx.drawImage(tblLayer, 0, th - rimH, tw, rimH, dstX, rimDstY, dstW, rimH + 4)
     }
 
     // High-craft 1px pixel-art glass meniscus ripples & ice glints

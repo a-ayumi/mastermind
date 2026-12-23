@@ -506,80 +506,102 @@ export function drawTableMedallion(
   // Heavy beveled antique brass rim
   ctx.fillStyle = hidden ? '#d9a12b' : pc.rimMid
   ctx.beginPath()
-  ctx.ellipse(cx, cy, rx - 1.1, ry - 0.8, 0, 0, Math.PI * 2)
+  ctx.ellipse(cx, cy, rx - 1.2, ry - 0.9, 0, 0, Math.PI * 2)
   ctx.fill()
 
   // Top-left worn gold rim specular
   ctx.strokeStyle = '#fff5c2'
-  ctx.lineWidth = 1.3
+  ctx.lineWidth = rx >= 24 ? 1.8 : 1.3
   ctx.beginPath()
-  ctx.ellipse(cx, cy, rx - 1.7, ry - 1.2, 0, Math.PI * 0.92, Math.PI * 1.78)
+  ctx.ellipse(cx, cy, rx - 2.0, ry - 1.4, 0, Math.PI * 0.92, Math.PI * 1.78)
   ctx.stroke()
 
   // Bottom-right rim tarnish shadow
   ctx.strokeStyle = pc.rimShadow
-  ctx.lineWidth = 1.2
+  ctx.lineWidth = rx >= 24 ? 1.6 : 1.2
   ctx.beginPath()
-  ctx.ellipse(cx, cy, rx - 1.7, ry - 1.2, 0, Math.PI * 0.05, Math.PI * 0.82)
+  ctx.ellipse(cx, cy, rx - 2.0, ry - 1.4, 0, Math.PI * 0.05, Math.PI * 0.82)
   ctx.stroke()
 
   // Recessed groove separating heavy brass rim from enamel core
+  const rimW = rx >= 24 ? 4.8 : 3.8
+  const rimH = ry >= 14 ? 3.2 : 2.3
   ctx.fillStyle = '#09060d'
   ctx.beginPath()
-  ctx.ellipse(cx, cy, Math.max(2, rx - 3.6), Math.max(1.5, ry - 2.2), 0, 0, Math.PI * 2)
+  ctx.ellipse(cx, cy, Math.max(2, rx - rimW), Math.max(1.5, ry - rimH), 0, 0, Math.PI * 2)
   ctx.fill()
 
   // Colored enamel inner disc
   ctx.fillStyle = hidden ? '#2b1e38' : pc.bg
   ctx.beginPath()
-  ctx.ellipse(cx, cy, Math.max(1.5, rx - 4.4), Math.max(1, ry - 2.7), 0, 0, Math.PI * 2)
+  ctx.ellipse(cx, cy, Math.max(1.5, rx - rimW - 1.0), Math.max(1, ry - rimH - 0.7), 0, 0, Math.PI * 2)
   ctx.fill()
 
   // Top-left glossy crescent + antique patina scratch lines
   if (!hidden && rx >= 9) {
     ctx.strokeStyle = pc.hi
-    ctx.lineWidth = 1
+    ctx.lineWidth = rx >= 24 ? 1.4 : 1
     ctx.beginPath()
-    ctx.ellipse(cx, cy, Math.max(1, rx - 5.6), Math.max(0.8, ry - 3.5), 0, Math.PI * 1.05, Math.PI * 1.72)
+    ctx.ellipse(
+      cx,
+      cy,
+      Math.max(1, rx - rimW - 2.4),
+      Math.max(0.8, ry - rimH - 1.7),
+      0,
+      Math.PI * 1.05,
+      Math.PI * 1.72,
+    )
     ctx.stroke()
 
-    // Deterministic antique scratch mark across coin surface
-    const sx = Math.round(cx - rx * 0.35 + (colorId % 3) * 2)
-    const sy = Math.round(cy - ry * 0.25)
-    ctx.fillStyle = 'rgba(10, 6, 14, 0.45)'
-    ctx.fillRect(sx, sy, 4, 1)
-    ctx.fillRect(sx + 3, sy + 1, 3, 1)
-    ctx.fillStyle = 'rgba(255, 244, 198, 0.35)'
-    ctx.fillRect(sx, sy - 1, 3, 1)
+    // Deterministic antique battle scratches across coin surface
+    const sx = Math.round(cx - rx * 0.42 + (colorId % 3) * 3)
+    const sy = Math.round(cy - ry * 0.3)
+    const scratchLen = rx >= 24 ? 7 : 4
+    ctx.fillStyle = 'rgba(10, 6, 14, 0.5)'
+    ctx.fillRect(sx, sy, scratchLen, 1)
+    ctx.fillRect(sx + scratchLen - 1, sy + 1, Math.max(2, scratchLen - 2), 1)
+    ctx.fillStyle = 'rgba(255, 244, 198, 0.38)'
+    ctx.fillRect(sx, sy - 1, scratchLen - 1, 1)
 
-    // Tiny rim nick dent
-    const nickX = Math.round(cx + (colorId % 2 === 0 ? rx - 2 : -(rx - 2)))
+    // Secondary short nick on opposite side for large coins
+    if (rx >= 20) {
+      const s2x = Math.round(cx + rx * 0.22)
+      const s2y = Math.round(cy + ry * 0.28)
+      ctx.fillStyle = 'rgba(10, 6, 14, 0.48)'
+      ctx.fillRect(s2x, s2y, 4, 1)
+      ctx.fillStyle = 'rgba(255, 244, 198, 0.34)'
+      ctx.fillRect(s2x, s2y - 1, 3, 1)
+    }
+
+    // Chipped rim nick dent
+    const nickX = Math.round(cx + (colorId % 2 === 0 ? rx - 2.5 : -(rx - 2.5)))
     ctx.fillStyle = '#09060d'
-    ctx.fillRect(nickX, Math.round(cy - 1), 2, 2)
+    ctx.fillRect(nickX, Math.round(cy - 1), 2, 3)
   }
 
-  // Embossed Emblem (Soul Face / Mark / Pattern) OR Numeral
+  // Embossed Emblem (Soul Face / Mark / Pattern) OR Numeral — scaled generously for large coins!
   const isDarkFg = pc.fg.startsWith('#1') || pc.fg.startsWith('#0')
   const showEmblem = !hidden && faceStyle !== 'number' && options?.numeral !== ''
   if (showEmblem && rx >= 11) {
     const bmp = getEmblemBitmap(faceStyle, colorId)
     if (bmp) {
-      const pxW = rx >= 16 ? 2 : 1.5
-      const pxH = ry >= 9 ? 1.3 : 1.0
+      const pxW = rx >= 27 ? 3.5 : rx >= 20 ? 2.7 : rx >= 16 ? 2.1 : 1.5
+      const pxH = ry >= 16 ? 2.4 : ry >= 12 ? 1.8 : ry >= 9 ? 1.3 : 1.0
       const fg = isDarkFg ? '#24180d' : '#fff3c4'
       const hi = isDarkFg ? '#543c22' : '#ffffff'
-      const shadow = isDarkFg ? 'rgba(255, 248, 210, 0.5)' : '#09060d'
+      const shadow = isDarkFg ? 'rgba(255, 248, 210, 0.55)' : '#09060d'
       drawBitmapEmblem(ctx, bmp, cx, cy, pxW, pxH, fg, shadow, hi)
     }
   } else {
     const label = options?.numeral ?? (hidden ? '?' : pc.label)
     if (label && rx >= 10) {
       ctx.save()
-      ctx.font = `bold ${rx >= 16 ? 10 : rx >= 13 ? 9 : 8}px monospace`
+      const fontSize = rx >= 27 ? 18 : rx >= 20 ? 14 : rx >= 16 ? 11 : 9
+      ctx.font = `900 ${fontSize}px monospace`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillStyle = '#09060d'
-      ctx.fillText(label, cx + 1, cy + 1)
+      ctx.fillText(label, cx + 1.5, cy + 1.5)
       ctx.fillStyle = hidden ? '#ffe47a' : pc.fg
       ctx.fillText(label, cx, cy)
       ctx.restore()

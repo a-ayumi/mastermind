@@ -96,24 +96,41 @@ def main():
             assert len(layout["slots"]) == 4
             assert len(layout["actions"]) == 4
 
-            # Click coins 1, 2, 3, 4 via real canvas pointer click
+            # Click coins 1, 2, 3, 4 via real canvas pointer click (480x448 stage)
             cbox = page.locator("#stage-canvas").bounding_box()
             assert cbox
             for coin_idx in [0, 1, 2, 3]:
                 spot = layout["bank"][coin_idx]
                 px = cbox["x"] + (spot["cx"] / 480.0) * cbox["width"]
-                py = cbox["y"] + (spot["topY"] / 360.0) * cbox["height"]
+                py = cbox["y"] + (spot["topY"] / 448.0) * cbox["height"]
                 page.mouse.click(px, py)
                 page.wait_for_timeout(60)
 
             placed = page.evaluate("window.__mastermind.state().currentGuess")
             assert placed == [0, 1, 2, 3], f"Expected [0,1,2,3] from tabletop clicks, got {placed}"
-            page.screenshot(path=os.path.join(SHOTS, "v9_pc_tabletop_placed.png"))
+
+            # Verify 1-tap removal of any placed coin (click slot #1 once while slot #3 is selected)
+            slot1 = layout["slots"][1]
+            s1x = cbox["x"] + (slot1["cx"] / 480.0) * cbox["width"]
+            s1y = cbox["y"] + (slot1["cy"] / 448.0) * cbox["height"]
+            page.mouse.click(s1x, s1y)
+            page.wait_for_timeout(80)
+            after_remove = page.evaluate("window.__mastermind.state().currentGuess")
+            assert after_remove == [0, None, 2, 3], f"Expected 1-tap remove [0,None,2,3], got {after_remove}"
+
+            # Refill slot #1 with coin #2 and capture placed view
+            spot1 = layout["bank"][1]
+            page.mouse.click(
+                cbox["x"] + (spot1["cx"] / 480.0) * cbox["width"],
+                cbox["y"] + (spot1["topY"] / 448.0) * cbox["height"],
+            )
+            page.wait_for_timeout(80)
+            page.screenshot(path=os.path.join(SHOTS, "v11_mob_like_placed.png"))
 
             # Click tabletop [決 定] button directly on canvas
             submit_btn = next(a for a in layout["actions"] if a["id"] == "submit")
             sx = cbox["x"] + ((submit_btn["x"] + submit_btn["w"] / 2) / 480.0) * cbox["width"]
-            sy = cbox["y"] + ((submit_btn["y"] + submit_btn["h"] / 2) / 360.0) * cbox["height"]
+            sy = cbox["y"] + ((submit_btn["y"] + submit_btn["h"] / 2) / 448.0) * cbox["height"]
             page.mouse.click(sx, sy)
             page.wait_for_timeout(160)
             assert len(page.evaluate("window.__mastermind.state().history")) == 1

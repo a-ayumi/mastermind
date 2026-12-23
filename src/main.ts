@@ -319,8 +319,9 @@ const stageRenderer = new StageRenderer(
     onSelectSlot: (slotIndex) => {
       const s = engine.getState()
       if (s.role !== 'breaker' || s.status !== 'playing') return
-      if (s.selectedSlot === slotIndex && s.currentGuess[slotIndex] !== null) {
+      if (s.currentGuess[slotIndex] !== null) {
         engine.setSlot(slotIndex, null)
+        engine.selectSlot(slotIndex)
       } else {
         engine.selectSlot(slotIndex)
       }

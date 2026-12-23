@@ -205,8 +205,8 @@ export function drawPixelChipStack(
 ): void {
   const safeRem = Math.max(0, Math.trunc(remaining))
   const isUrgent = safeRem <= 2
-  const baseY = 305 + dy
-  const centerX = 106 + dx
+  const baseY = 374 + dy
+  const centerX = 72 + dx
 
   const drawContactShadow = (sx: number, sy: number): void => {
     // Stepped 1px warm marble shadow ellipse (no smooth vector blur)
@@ -234,8 +234,8 @@ export function drawPixelChipStack(
   } else {
     const leftCount = Math.min(8, safeRem)
     const rightCount = Math.max(0, safeRem - 8)
-    const leftX = rightCount > 0 ? 96 + dx : centerX
-    const rightX = 117 + dx
+    const leftX = rightCount > 0 ? 62 + dx : centerX
+    const rightX = 83 + dx
 
     drawContactShadow(leftX, baseY)
     if (rightCount > 0) drawContactShadow(rightX, baseY)
@@ -435,7 +435,7 @@ export function drawPixelTrapCards(
   const total = Math.min(4, trapHints.length)
   const spacing = total >= 4 ? 19 : total === 3 ? 22 : 26
   const startX = 424 - ((total - 1) * spacing) / 2 + dx
-  const baseY = 296 + dy
+  const baseY = 356 + dy
 
   for (let i = 0; i < total; i++) {
     const hint = trapHints[i]!
@@ -1060,8 +1060,8 @@ export function drawTableActionButtons(
 
     // Crisp label
     ctx.font = b.primary
-      ? '900 11px "Hiragino Sans", "Noto Sans JP", sans-serif'
-      : '800 10px "Hiragino Sans", "Noto Sans JP", sans-serif'
+      ? '900 13px "Hiragino Sans", "Noto Sans JP", sans-serif'
+      : '800 11.5px "Hiragino Sans", "Noto Sans JP", sans-serif'
     const tx = Math.round(b.x + b.w / 2)
     const ty = Math.round(py + b.h / 2 + 0.5)
     ctx.fillStyle = '#09060d'
