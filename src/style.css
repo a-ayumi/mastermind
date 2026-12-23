@@ -639,6 +639,12 @@ label,
   gap: 4px;
 }
 
+.history-row.is-latest {
+  border-color: var(--ui-border);
+  border-left: 3px solid var(--ui-accent);
+  background: rgba(255, 220, 120, 0.08);
+}
+
 .history-row-main {
   display: flex;
   align-items: center;

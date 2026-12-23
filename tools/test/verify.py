@@ -76,24 +76,47 @@ def main():
             assert canvas_box and dialog_box
             assert dialog_box["y"] >= canvas_box["y"] + canvas_box["height"] - 2
 
-            # Assert #board-area (history) sits BELOW #breaker-dock
-            dock_box = page.locator("#breaker-dock").bounding_box()
-            board_box = page.locator("#board-area").bounding_box()
-            assert dock_box and board_box
-            assert board_box["y"] >= dock_box["y"] + dock_box["height"] - 2
+            # Assert #breaker-dock and #secret-row are hidden in Breaker mode (100% tabletop play)
+            assert page.locator("#breaker-dock").is_hidden(), "#breaker-dock should be hidden in tabletop play!"
+            assert page.locator("#secret-row").is_hidden(), "#secret-row should be hidden in tabletop play!"
 
             # Initial calm (Palette A) + telegraphed trapHints
             init_dealer = page.evaluate("window.__mastermind.dealer()")
             assert init_dealer["mood"] == "calm"
             assert init_dealer["dealerId"] == "valenti"
             assert page.locator("#dealer-name-label").text_content() == "VALENTI"
-            assert page.locator("#secret-row").is_hidden()
-            coin_btn_text = (page.locator("#color-palette").text_content() or "").strip()
-            assert coin_btn_text == ""
 
             trap_hints = page.evaluate("window.__mastermind.state().trapHints")
             assert len(trap_hints) == 2, f"Expected 2 telegraphed trap hints, got {len(trap_hints)}"
-            page.screenshot(path=os.path.join(SHOTS, "v8_pc_valenti_A.png"))
+            page.screenshot(path=os.path.join(SHOTS, "v9_pc_tabletop_init.png"))
+
+            # Verify direct tabletop play: click 4 coins on the marble medallion bank + click tabletop [決定]
+            layout = page.evaluate("window.__mastermind.stageLayout()")
+            assert len(layout["bank"]) == 6, f"Expected 6 bank medallions, got {len(layout['bank'])}"
+            assert len(layout["slots"]) == 4
+            assert len(layout["actions"]) == 4
+
+            # Click coins 1, 2, 3, 4 via real canvas pointer click
+            cbox = page.locator("#stage-canvas").bounding_box()
+            assert cbox
+            for coin_idx in [0, 1, 2, 3]:
+                spot = layout["bank"][coin_idx]
+                px = cbox["x"] + (spot["cx"] / 480.0) * cbox["width"]
+                py = cbox["y"] + (spot["topY"] / 360.0) * cbox["height"]
+                page.mouse.click(px, py)
+                page.wait_for_timeout(60)
+
+            placed = page.evaluate("window.__mastermind.state().currentGuess")
+            assert placed == [0, 1, 2, 3], f"Expected [0,1,2,3] from tabletop clicks, got {placed}"
+            page.screenshot(path=os.path.join(SHOTS, "v9_pc_tabletop_placed.png"))
+
+            # Click tabletop [決 定] button directly on canvas
+            submit_btn = next(a for a in layout["actions"] if a["id"] == "submit")
+            sx = cbox["x"] + ((submit_btn["x"] + submit_btn["w"] / 2) / 480.0) * cbox["width"]
+            sy = cbox["y"] + ((submit_btn["y"] + submit_btn["h"] / 2) / 360.0) * cbox["height"]
+            page.mouse.click(sx, sy)
+            page.wait_for_timeout(160)
+            assert len(page.evaluate("window.__mastermind.state().history")) == 1
 
             # Verify no raw emojis or removed assist labels in main UI
             body_text = page.locator("#app").text_content() or ""
@@ -102,19 +125,24 @@ def main():
             for removed_txt in ["候補数", "残り候補", "おすすめ手", "1桁開示"]:
                 assert removed_txt not in body_text, f"Found removed assist text {removed_txt} in UI!"
 
-            # Trigger trap -> verify stage-contained trap FX & cut-in banner (no external banner)
+            # Trigger trap on Turn #2 -> verify newest-first history order (#2 on top, #1 below) + stage trap FX
             traps = page.evaluate("window.__mastermind.traps()")
             secret = page.evaluate("window.__mastermind.secret()")
             assert len(traps) == 2
-            target_trap = traps[0]
+            target_trap = next((t for t in traps if not t["triggered"]), traps[0])
+            locked_now = set(page.evaluate("window.__mastermind.state().lockedColors"))
+            safe_fill = next(c for c in range(6) if c not in locked_now)
             trap_guess = [
-                target_trap["colorId"] if idx == target_trap["slotIndex"] else (secret[idx] + 1) % 6
+                target_trap["colorId"] if (idx == target_trap["slotIndex"] and target_trap["colorId"] not in locked_now) else safe_fill
                 for idx in range(len(secret))
             ]
             page.evaluate("g => window.__mastermind.submit(g)", trap_guess)
             page.wait_for_timeout(320)
-            page.screenshot(path=os.path.join(SHOTS, "v8_pc_trap_trigger.png"))
-            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v8_stage_trap_fx.png"))
+
+            turn_labels = page.locator("#history-list .turn-num").all_text_contents()
+            assert turn_labels == ["#2", "#1"], f"Expected newest-first ['#2', '#1'], got {turn_labels}"
+            page.screenshot(path=os.path.join(SHOTS, "v9_pc_tabletop_history.png"))
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v9_stage_tabletop_fx.png"))
 
             # Switch to Dealer 2: AURELIUS (Pegasus archetype) -> verify name, calm & panic + J2
             page.evaluate("window.__mastermind.setDealer('aurelius')")

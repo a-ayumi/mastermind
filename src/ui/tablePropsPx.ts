@@ -205,7 +205,7 @@ export function drawPixelChipStack(
 ): void {
   const safeRem = Math.max(0, Math.trunc(remaining))
   const isUrgent = safeRem <= 2
-  const baseY = 315 + dy
+  const baseY = 308 + dy
   const centerX = 186 + dx
 
   const drawContactShadow = (sx: number, sy: number): void => {
@@ -434,8 +434,8 @@ export function drawPixelTrapCards(
   if (trapHints.length === 0) return
   const total = Math.min(4, trapHints.length)
   const spacing = total >= 4 ? 22 : 26
-  const startX = 286 - ((total - 1) * spacing) / 2 + dx
-  const baseY = 307 + dy
+  const startX = 250 - ((total - 1) * spacing) / 2 + dx
+  const baseY = 301 + dy
 
   for (let i = 0; i < total; i++) {
     const hint = trapHints[i]!
@@ -975,3 +975,107 @@ export function drawPixelTensionAura(
     ctx.fillRect(ex, ey, 1, 2)
   }
 }
+
+export type TableActionId = 'backspace' | 'clear' | 'copy' | 'submit' | 'play_again'
+
+export interface TableActionButtonRect {
+  readonly id: TableActionId
+  readonly label: string
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly primary?: boolean
+  readonly disabled?: boolean
+  readonly readyGlow?: boolean
+}
+
+/**
+ * Draws crisp 1px retro brass/velvet tabletop action buttons along the front marble rim
+ * so Breaker gameplay is 100% playable inside the 480x360 stage canvas.
+ */
+export function drawTableActionButtons(
+  ctx: CanvasRenderingContext2D,
+  buttons: readonly TableActionButtonRect[],
+  hoveredId: TableActionId | null,
+  pressedId: TableActionId | null,
+  accentHex: string,
+  tick: number,
+): void {
+  if (buttons.length === 0) return
+
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  for (const b of buttons) {
+    const isHov = hoveredId === b.id && !b.disabled
+    const isPrs = pressedId === b.id && !b.disabled
+    const py = b.y + (isPrs ? 1 : 0)
+
+    // Drop shadow under brass plaque
+    ctx.fillStyle = 'rgba(7, 4, 12, 0.72)'
+    ctx.fillRect(b.x + 1, b.y + 2, b.w, b.h)
+
+    // Outer jet-black ink border
+    ctx.fillStyle = '#09060d'
+    ctx.fillRect(b.x, py, b.w, b.h)
+
+    // Beveled brass rim
+    const pulse = b.readyGlow && (tick % 12 < 6)
+    const rimColor = b.disabled
+      ? '#4b4036'
+      : b.primary
+        ? pulse || isHov
+          ? '#fff4b8'
+          : '#f0c65a'
+        : isHov
+          ? accentHex
+          : '#b48a45'
+    ctx.fillStyle = rimColor
+    ctx.fillRect(b.x + 1, py + 1, b.w - 2, b.h - 2)
+
+    // Inner bevel shadow
+    ctx.fillStyle = '#18101c'
+    ctx.fillRect(b.x + 2, py + 2, b.w - 4, b.h - 4)
+
+    // Face fill
+    const faceColor = b.disabled
+      ? '#211b24'
+      : b.primary
+        ? isHov || pulse
+          ? '#d69d2c'
+          : '#b87d1e'
+        : isHov
+          ? '#362742'
+          : '#241a2e'
+    ctx.fillStyle = faceColor
+    ctx.fillRect(b.x + 3, py + 3, b.w - 6, b.h - 6)
+
+    // Top 1px inner sheen
+    if (!b.disabled) {
+      ctx.fillStyle = b.primary ? '#ffe899' : '#6b537d'
+      ctx.fillRect(b.x + 3, py + 3, b.w - 6, 1)
+    }
+
+    // Crisp label
+    ctx.font = b.primary
+      ? '900 11px "Hiragino Sans", "Noto Sans JP", sans-serif'
+      : '800 10px "Hiragino Sans", "Noto Sans JP", sans-serif'
+    const tx = Math.round(b.x + b.w / 2)
+    const ty = Math.round(py + b.h / 2 + 0.5)
+    ctx.fillStyle = '#09060d'
+    ctx.fillText(b.label, tx + 1, ty + 1)
+    ctx.fillStyle = b.disabled
+      ? '#6e6472'
+      : b.primary
+        ? '#140c04'
+        : isHov
+          ? '#fff6d1'
+          : '#e6d8be'
+    ctx.fillText(b.label, tx, ty)
+  }
+
+  ctx.restore()
+}
+

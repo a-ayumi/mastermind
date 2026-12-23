@@ -21,8 +21,10 @@ import {
   drawPixelTensionAura,
   drawPixelTrapCards,
   drawStageCutInBanner,
+  drawTableActionButtons,
   drawTrapActionFx,
 } from './tablePropsPx.ts'
+import type { TableActionButtonRect, TableActionId } from './tablePropsPx.ts'
 
 export const STAGE_W = 480
 export const STAGE_H = 360
@@ -41,9 +43,41 @@ export interface StageSnapshot {
   readonly forcedMood: DealerMood | null
 }
 
+export interface StageInteractionHandlers {
+  readonly onSelectSlot: (slotIndex: number) => void
+  readonly onPickColor: (colorId: ColorId) => void
+  readonly onBackspace: () => void
+  readonly onClear: () => void
+  readonly onCopyLast: () => void
+  readonly onSubmit: () => void
+  readonly onPlayAgain: () => void
+}
+
+export interface BankMedallionSpot {
+  readonly colorId: ColorId
+  readonly cx: number
+  readonly cy: number
+  readonly topY: number
+  readonly rx: number
+  readonly ry: number
+  readonly stackHeight: number
+}
+
+export interface StageInteractiveLayout {
+  readonly bank: readonly BankMedallionSpot[]
+  readonly slots: ReadonlyArray<{ readonly slotIndex: number; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number }>
+  readonly actions: readonly TableActionButtonRect[]
+}
+
 type CharActionKind = 'nod' | 'lunge' | 'recoil' | 'collapse'
+type HoverTarget =
+  | { kind: 'color'; colorId: ColorId }
+  | { kind: 'slot'; slotIndex: number }
+  | { kind: 'action'; id: TableActionId }
+  | null
 
 export class StageRenderer {
+  private readonly canvas: HTMLCanvasElement
   private readonly ctx: CanvasRenderingContext2D
   private readonly stageEl: HTMLElement
 
@@ -58,6 +92,11 @@ export class StageRenderer {
   private pointerY = 0
   private smoothX = 0
   private smoothY = 0
+
+  private hoveredTarget: HoverTarget = null
+  private pressedActionId: TableActionId | null = null
+  private pressedColorId: ColorId | null = null
+  private pressFlashTicks = 0
 
   private lastPaletteId: StagePaletteId | null = null
   private lastGameWon = false
@@ -76,14 +115,18 @@ export class StageRenderer {
 
   private snapshot: StageSnapshot | null = null
   private onMoodVisualChange?: (mood: DealerMood) => void
+  private interactionHandlers?: StageInteractionHandlers
 
   constructor(
     canvas: HTMLCanvasElement,
     stageEl: HTMLElement,
     onMoodVisualChange?: (mood: DealerMood) => void,
+    interactionHandlers?: StageInteractionHandlers,
   ) {
+    this.canvas = canvas
     this.stageEl = stageEl
     this.onMoodVisualChange = onMoodVisualChange
+    this.interactionHandlers = interactionHandlers
 
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('2D canvas context unavailable')
@@ -92,6 +135,7 @@ export class StageRenderer {
 
     this.stageEl.addEventListener('pointermove', this.handlePointerMove)
     this.stageEl.addEventListener('pointerleave', this.handlePointerLeave)
+    this.canvas.addEventListener('pointerdown', this.handleCanvasPointerDown)
 
     this.startPreload()
     this.timerId = window.setInterval(() => {
@@ -109,6 +153,7 @@ export class StageRenderer {
     }
     this.stageEl.removeEventListener('pointermove', this.handlePointerMove)
     this.stageEl.removeEventListener('pointerleave', this.handlePointerLeave)
+    this.canvas.removeEventListener('pointerdown', this.handleCanvasPointerDown)
   }
 
   public getPreloadStatuses(): PreloadEntry[] {
@@ -232,6 +277,13 @@ export class StageRenderer {
         this.trapSeq = null
       }
     }
+    if (this.pressFlashTicks > 0) {
+      this.pressFlashTicks -= 1
+      if (this.pressFlashTicks === 0) {
+        this.pressedActionId = null
+        this.pressedColorId = null
+      }
+    }
   }
 
   public triggerShiftFlash(): void {
@@ -240,16 +292,137 @@ export class StageRenderer {
     this.stageEl.classList.add('is-shifting')
   }
 
+  private toCanvasPoint(e: PointerEvent): [number, number] | null {
+    const rect = this.canvas.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    const cx = ((e.clientX - rect.left) / rect.width) * STAGE_W
+    const cy = ((e.clientY - rect.top) / rect.height) * STAGE_H
+    return [cx, cy]
+  }
+
   private handlePointerMove = (e: PointerEvent): void => {
     const rect = this.stageEl.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
     this.pointerX = ((e.clientX - rect.left) / rect.width - 0.5) * 2
     this.pointerY = ((e.clientY - rect.top) / rect.height - 0.5) * 2
+
+    const pt = this.toCanvasPoint(e)
+    if (pt) {
+      this.hoveredTarget = this.hitTest(pt[0], pt[1])
+      this.canvas.style.cursor = this.hoveredTarget ? 'pointer' : 'default'
+    }
   }
 
   private handlePointerLeave = (): void => {
     this.pointerX = 0
     this.pointerY = 0
+    this.hoveredTarget = null
+    this.canvas.style.cursor = 'default'
+  }
+
+  private handleCanvasPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    const pt = this.toCanvasPoint(e)
+    if (!pt) return
+    const hit = this.clickAtCanvas(pt[0], pt[1])
+    if (hit) {
+      e.preventDefault()
+    }
+  }
+
+  public getInteractiveLayout(): StageInteractiveLayout {
+    if (!this.snapshot) return { bank: [], slots: [], actions: [] }
+    const gs = this.snapshot.gameState
+    const dxTbl = Math.round(this.smoothX * 8)
+    const dyTbl = Math.round(this.smoothY * 4)
+    const bank = this.getMedallionBankLayout(gs, dxTbl, dyTbl)
+    const len = gs.config.codeLength
+    const rx = len >= 6 ? 11.4 : len === 5 ? 12.6 : 14.0
+    const ry = len >= 6 ? 6.0 : len === 5 ? 6.6 : 7.4
+    const slots = Array.from({ length: len }, (_, slotIndex) => {
+      const [cx, cy] = this.getWagerSlotPos(len, slotIndex, dxTbl, dyTbl)
+      return { slotIndex, cx, cy, rx, ry }
+    })
+    const actions = this.getTableActionButtons(gs)
+    return { bank, slots, actions }
+  }
+
+  private hitTest(cx: number, cy: number): HoverTarget {
+    if (!this.snapshot) return null
+    const gs = this.snapshot.gameState
+    if (gs.role !== 'breaker') return null
+
+    const layout = this.getInteractiveLayout()
+
+    // 1. Tabletop action buttons (generous 3px vertical hit pad for mobile thumbs)
+    for (const b of layout.actions) {
+      if (b.disabled) continue
+      if (cx >= b.x - 2 && cx <= b.x + b.w + 2 && cy >= b.y - 3 && cy <= b.y + b.h + 4) {
+        return { kind: 'action', id: b.id }
+      }
+    }
+
+    if (gs.status !== 'playing') return null
+
+    const lockedSet = new Set<ColorId>(gs.lockedColors)
+    // 2. Medallion bank coins (pick closest within generous ellipse)
+    let bestColor: { colorId: ColorId; dist: number } | null = null
+    for (const spot of layout.bank) {
+      if (lockedSet.has(spot.colorId)) continue
+      const hitRx = spot.rx + 5
+      const hitRy = spot.ry + 8
+      const dx = (cx - spot.cx) / hitRx
+      const dy = (cy - (spot.topY + 2)) / hitRy
+      const dist = dx * dx + dy * dy
+      if (dist <= 1 && (!bestColor || dist < bestColor.dist)) {
+        bestColor = { colorId: spot.colorId, dist }
+      }
+    }
+    if (bestColor) return { kind: 'color', colorId: bestColor.colorId }
+
+    // 3. Active wager slots
+    let bestSlot: { slotIndex: number; dist: number } | null = null
+    for (const slot of layout.slots) {
+      const hitRx = slot.rx + 4
+      const hitRy = slot.ry + 7
+      const dx = (cx - slot.cx) / hitRx
+      const dy = (cy - slot.cy) / hitRy
+      const dist = dx * dx + dy * dy
+      if (dist <= 1 && (!bestSlot || dist < bestSlot.dist)) {
+        bestSlot = { slotIndex: slot.slotIndex, dist }
+      }
+    }
+    if (bestSlot) return { kind: 'slot', slotIndex: bestSlot.slotIndex }
+
+    return null
+  }
+
+  public clickAtCanvas(cx: number, cy: number): boolean {
+    if (!this.interactionHandlers) return false
+    const hit = this.hitTest(cx, cy)
+    if (!hit) return false
+
+    if (hit.kind === 'color') {
+      this.pressedColorId = hit.colorId
+      this.pressFlashTicks = 4
+      this.interactionHandlers.onPickColor(hit.colorId)
+      return true
+    }
+    if (hit.kind === 'slot') {
+      this.interactionHandlers.onSelectSlot(hit.slotIndex)
+      return true
+    }
+    if (hit.kind === 'action') {
+      this.pressedActionId = hit.id
+      this.pressFlashTicks = 4
+      if (hit.id === 'backspace') this.interactionHandlers.onBackspace()
+      else if (hit.id === 'clear') this.interactionHandlers.onClear()
+      else if (hit.id === 'copy') this.interactionHandlers.onCopyLast()
+      else if (hit.id === 'submit') this.interactionHandlers.onSubmit()
+      else if (hit.id === 'play_again') this.interactionHandlers.onPlayAgain()
+      return true
+    }
+    return false
   }
 
   private startPreload(): void {
@@ -529,70 +702,142 @@ export class StageRenderer {
   }
 
   /**
-   * Draws stacked 3D medallions for EVERY active color in the current rule (4..10 colors)
-   * on the right side of the marble tabletop, replacing the old static coins.
+   * Computes tappable 3D medallion bank positions on the right-front marble tabletop (4..10 colors).
+   * Large enough for comfortable thumb taps on mobile while keeping clear separation from trap cards.
+   */
+  private getMedallionBankLayout(
+    state: GameState,
+    dx: number,
+    dy: number,
+  ): BankMedallionSpot[] {
+    const count = Math.max(4, Math.min(10, state.config.colorCount))
+    const lockedSet = new Set<ColorId>(state.lockedColors)
+    const backCount = Math.ceil(count / 2)
+    const frontCount = count - backCount
+    const cols = Math.max(backCount, frontCount)
+
+    const rx = cols >= 5 ? 11.8 : cols === 4 ? 13.4 : 15.2
+    const ry = cols >= 5 ? 6.8 : cols === 4 ? 7.6 : 8.6
+    const stepX = cols >= 5 ? 29.5 : cols === 4 ? 34.5 : 41.0
+    const startX = cols >= 5 ? 328 : cols === 4 ? 338 : 352
+    const backY = 272
+    const frontY = 304
+
+    const spots: BankMedallionSpot[] = []
+    for (let i = 0; i < count; i++) {
+      const isBack = i < backCount
+      const colIdx = isBack ? i : i - backCount
+      const rowCols = isBack ? backCount : frontCount
+      const rowOffset = ((cols - rowCols) * stepX) / 2
+      const cx = startX + rowOffset + colIdx * stepX + dx
+      const cy = (isBack ? backY : frontY) + colIdx * 1.1 + dy
+      const isLocked = lockedSet.has(i)
+      const stackHeight = isLocked ? 1 : 2 + (i % 2)
+      const topY = cy - (stackHeight - 1) * 3.5
+      spots.push({ colorId: i, cx, cy, topY, rx, ry, stackHeight })
+    }
+    return spots
+  }
+
+  /**
+   * Computes front-rim brass tabletop action buttons for Breaker mode.
+   */
+  private getTableActionButtons(state: GameState): TableActionButtonRect[] {
+    if (state.role !== 'breaker') return []
+    const y = 333
+    const h = 21
+    if (state.status !== 'playing') {
+      return [
+        {
+          id: 'play_again',
+          label: 'もう1回対戦',
+          x: 312,
+          y,
+          w: 152,
+          h,
+          primary: true,
+          readyGlow: true,
+        },
+      ]
+    }
+    const hasAnyInput = state.currentGuess.some((c) => c !== null)
+    const isFull = state.currentGuess.every((c) => c !== null)
+    return [
+      { id: 'backspace', label: '戻す', x: 148, y, w: 58, h, disabled: !hasAnyInput },
+      { id: 'clear', label: 'クリア', x: 211, y, w: 58, h, disabled: !hasAnyInput },
+      { id: 'copy', label: '前回', x: 274, y, w: 58, h, disabled: state.history.length === 0 },
+      {
+        id: 'submit',
+        label: '決 定',
+        x: 338,
+        y,
+        w: 126,
+        h,
+        primary: true,
+        disabled: !isFull,
+        readyGlow: isFull,
+      },
+    ]
+  }
+
+  /**
+   * Draws interactive stacked 3D medallions for EVERY active color (4..10 colors)
+   * on the right-front marble tabletop.
    */
   private drawMedallionBank(
     state: GameState,
     dx: number,
     dy: number,
   ): void {
-    const count = Math.max(4, Math.min(10, state.config.colorCount))
+    const spots = this.getMedallionBankLayout(state, dx, dy)
     const lockedSet = new Set<ColorId>(state.lockedColors)
     const colorHintSet = new Set<ColorId>(
       state.trapHints
         .filter((h) => !h.triggered && h.kind === 'color')
         .map((h) => h.value),
     )
-
-    const backCount = count <= 5 ? count : Math.ceil(count / 2)
-    const frontCount = count - backCount
-
-    const drawRow = (
-      ids: number[],
-      startX: number,
-      baseY: number,
-      stepX: number,
-      stepY: number,
-      rx: number,
-      ry: number,
-    ): void => {
-      for (let i = 0; i < ids.length; i++) {
-        const cid = ids[i]!
-        const cx = startX + i * stepX + dx
-        const cy = baseY + i * stepY + dy
-        const isLocked = lockedSet.has(cid)
-        const hasColorTrapHint = colorHintSet.has(cid)
-        const stackHeight = isLocked ? 1 : 2 + (cid % 2)
-        for (let h = 0; h < stackHeight; h++) {
-          const isTop = h === stackHeight - 1
-          drawTableMedallion(this.ctx, cid, cx, cy - h * 4, rx, ry, 3.2, {
-            locked: isTop && isLocked,
-            numeral: isTop ? String(cid + 1) : '',
-          })
-          // Telegraphed crimson/gold danger glint above color-hinted medallion stack
-          if (isTop && hasColorTrapHint && !isLocked && (this.tick % 16 < 10)) {
-            const gy = Math.round(cy - h * 4 - ry - 4)
-            const gx = Math.round(cx)
-            this.ctx.fillStyle = '#09060d'
-            this.ctx.fillRect(gx - 2, gy - 1, 5, 4)
-            this.ctx.fillStyle = this.tick % 8 < 4 ? '#ff4d63' : '#ffe47a'
-            this.ctx.fillRect(gx - 1, gy, 3, 2)
-          }
-        }
-      }
+    const dupUsedSet = new Set<ColorId>()
+    if (!state.config.allowDuplicates && state.role === 'breaker' && state.status === 'playing') {
+      state.currentGuess.forEach((c, idx) => {
+        if (c !== null && idx !== state.selectedSlot) dupUsedSet.add(c)
+      })
     }
 
-    if (frontCount === 0) {
-      const ids = Array.from({ length: count }, (_, i) => i)
-      drawRow(ids, 362, 272, 18.5, 2, 9.0, 4.7)
-    } else {
-      const backIds = Array.from({ length: backCount }, (_, i) => i)
-      const frontIds = Array.from({ length: frontCount }, (_, i) => backCount + i)
-      const backSpacing = backCount >= 5 ? 18.5 : 21.5
-      const frontSpacing = frontCount >= 5 ? 18.5 : 21.5
-      drawRow(backIds, 358, 260, backSpacing, 1.3, 8.4, 4.4)
-      drawRow(frontIds, 364, 278, frontSpacing, 1.3, 8.8, 4.6)
+    for (const spot of spots) {
+      const cid = spot.colorId
+      const isLocked = lockedSet.has(cid)
+      const isDupBlocked = dupUsedSet.has(cid)
+      const hasColorTrapHint = colorHintSet.has(cid)
+      const isHov =
+        state.role === 'breaker' &&
+        state.status === 'playing' &&
+        !isLocked &&
+        this.hoveredTarget?.kind === 'color' &&
+        this.hoveredTarget.colorId === cid
+      const isPressed = this.pressedColorId === cid
+
+      for (let h = 0; h < spot.stackHeight; h++) {
+        const isTop = h === spot.stackHeight - 1
+        const lift = isTop ? (isPressed ? 1 : isHov ? -3 : 0) : 0
+        const my = spot.cy - h * 3.5 + lift
+        if (isDupBlocked && isTop) this.ctx.globalAlpha = 0.48
+        drawTableMedallion(this.ctx, cid, spot.cx, my, spot.rx, spot.ry, 3.6, {
+          locked: isTop && isLocked,
+          highlight: isTop && isHov,
+          numeral: isTop ? String(cid + 1) : '',
+        })
+        if (isDupBlocked && isTop) this.ctx.globalAlpha = 1
+
+        // Telegraphed crimson/gold danger glint above color-hinted medallion stack
+        if (isTop && hasColorTrapHint && !isLocked && (this.tick % 16 < 10)) {
+          const gy = Math.round(my - spot.ry - 4)
+          const gx = Math.round(spot.cx)
+          this.ctx.fillStyle = '#09060d'
+          this.ctx.fillRect(gx - 2, gy - 1, 5, 4)
+          this.ctx.fillStyle = this.tick % 8 < 4 ? '#ff4d63' : '#ffe47a'
+          this.ctx.fillRect(gx - 1, gy, 3, 2)
+        }
+      }
     }
   }
 
@@ -600,19 +845,19 @@ export class StageRenderer {
    * Computes center (x, y) for a given wager slot index on the marble table.
    */
   private getWagerSlotPos(len: number, idx: number, dx: number, dy: number): [number, number] {
-    const spacing = len >= 6 ? 24 : len === 5 ? 28 : 32
+    const spacing = len >= 6 ? 25 : len === 5 ? 29 : 34
     const totalW = (len - 1) * spacing
-    const centerX = 232
+    const centerX = 236
     const startX = centerX - totalW / 2
-    const baseY = 256
+    const baseY = 250
     const cx = startX + idx * spacing + dx
     const cy = baseY + (idx === 0 || idx === len - 1 ? -1 : 1) + dy
     return [cx, cy]
   }
 
   /**
-   * Draws the active wager row centered on the Cairo café marble table,
-   * synced live with the player's current input slots, Maker setup secret, or latest AI/turn guess.
+   * Draws the interactive active wager row centered on the Cairo café marble table,
+   * synced live with the player's current input slots, Maker setup secret, or revealed answer.
    */
   private drawActiveWagerRow(
     state: GameState,
@@ -637,9 +882,17 @@ export class StageRenderer {
         pinHits = len
         showPins = true
       }
-    } else if (state.role === 'breaker' && state.currentGuess.some((c) => c !== null)) {
+    } else if (state.role === 'breaker') {
       slots = [...state.currentGuess]
       highlightIdx = state.selectedSlot
+      if (state.history.length > 0) {
+        const last = state.history[state.history.length - 1]!
+        if (last.feedbackVisibility === 'normal') {
+          pinHits = last.feedback.hits
+          pinBlows = last.feedback.blows
+          showPins = true
+        }
+      }
     } else if (state.history.length > 0) {
       const last = state.history[state.history.length - 1]!
       slots = [...last.guess]
@@ -650,7 +903,6 @@ export class StageRenderer {
       }
     } else {
       slots = Array.from({ length: len }, () => null)
-      highlightIdx = state.role === 'breaker' ? state.selectedSlot : -1
     }
 
     const slotHintSet = new Set<number>(
@@ -659,10 +911,10 @@ export class StageRenderer {
         .map((h) => h.value),
     )
 
-    const rx = len >= 6 ? 11.0 : len === 5 ? 12.2 : 13.4
-    const ry = len >= 6 ? 5.6 : len === 5 ? 6.2 : 6.8
-    const centerX = 232
-    const baseY = 256
+    const rx = len >= 6 ? 11.4 : len === 5 ? 12.6 : 14.0
+    const ry = len >= 6 ? 6.0 : len === 5 ? 6.6 : 7.4
+    const centerX = 236
+    const baseY = 250
 
     for (let i = 0; i < len; i++) {
       const cid = slots[i] ?? null
@@ -677,7 +929,12 @@ export class StageRenderer {
           dropY = -Math.round(Math.sin(((dropProgress - 0.35) / 0.3) * Math.PI) * 3)
         }
       }
-      const cy = baseCy + dropY
+      const isHovSlot =
+        state.role === 'breaker' &&
+        state.status === 'playing' &&
+        this.hoveredTarget?.kind === 'slot' &&
+        this.hoveredTarget.slotIndex === i
+      const cy = baseCy + dropY + (isHovSlot ? -1 : 0)
 
       // Telegraphed crimson/gold warning tick beneath slot-hinted position
       if (slotHintSet.has(i)) {
@@ -690,18 +947,60 @@ export class StageRenderer {
       }
 
       if (cid === null) {
-        drawTableMedallion(this.ctx, 0, cx, cy, rx, ry, 2, {
+        drawTableMedallion(this.ctx, 0, cx, cy, rx, ry, 2.2, {
           empty: true,
-          highlight: i === highlightIdx,
+          highlight: i === highlightIdx || isHovSlot,
+          numeral: String(i + 1),
         })
       } else {
-        drawTableMedallion(this.ctx, cid, cx, cy, rx, ry, 4.2, {
-          highlight: i === highlightIdx,
+        drawTableMedallion(this.ctx, cid, cx, cy, rx, ry, 4.4, {
+          highlight: i === highlightIdx || isHovSlot,
         })
         if (dropProgress >= 0.3) {
           drawCoinLandingFx(this.ctx, cx, baseCy + 2, (dropProgress - 0.3) / 0.7)
         }
       }
+
+      // Bouncing golden pixel arrow above the currently selected input slot
+      if (i === highlightIdx && state.status === 'playing') {
+        const bob = Math.round(Math.sin(this.tick * 0.28) * 1.5)
+        const ax = Math.round(cx)
+        const ay = Math.round(baseCy - ry - 9 + bob)
+        this.ctx.fillStyle = '#09060d'
+        this.ctx.fillRect(ax - 4, ay - 1, 9, 3)
+        this.ctx.fillRect(ax - 3, ay + 2, 7, 2)
+        this.ctx.fillRect(ax - 1, ay + 4, 3, 2)
+        this.ctx.fillStyle = '#ffe885'
+        this.ctx.fillRect(ax - 3, ay, 7, 1)
+        this.ctx.fillRect(ax - 2, ay + 1, 5, 1)
+        this.ctx.fillRect(ax - 1, ay + 2, 3, 1)
+        this.ctx.fillRect(ax, ay + 3, 1, 1)
+      }
+    }
+
+    // Win / Loss revealed answer banner directly above the secret medallions on the table
+    if (state.role === 'breaker' && state.status !== 'playing') {
+      const label =
+        state.status === 'won'
+          ? `完全勝利！ (${state.history.length}手)`
+          : '敗北・正解メダル'
+      const bw = 114
+      const bh = 16
+      const bx = Math.round(centerX + dx - bw / 2)
+      const by = Math.round(baseY + dy - 30)
+      this.ctx.fillStyle = '#09060d'
+      this.ctx.fillRect(bx, by, bw, bh)
+      this.ctx.fillStyle = state.status === 'won' ? '#f0c65a' : pal.theme.dangerBorder
+      this.ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 2)
+      this.ctx.fillStyle = state.status === 'won' ? '#241808' : '#2d0c16'
+      this.ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4)
+      this.ctx.save()
+      this.ctx.textAlign = 'center'
+      this.ctx.textBaseline = 'middle'
+      this.ctx.font = '900 10px "Hiragino Sans", "Noto Sans JP", sans-serif'
+      this.ctx.fillStyle = state.status === 'won' ? '#fff3bd' : '#ffd0d8'
+      this.ctx.fillText(label, Math.round(centerX + dx), by + 8.5)
+      this.ctx.restore()
     }
 
     if (showPins) {
@@ -956,6 +1255,19 @@ export class StageRenderer {
       dyTbl,
       showSpeedlines,
     )
+
+    // Front-rim retro brass tabletop action buttons (戻す / クリア / 前回 / 決定 / もう1回)
+    const actionButtons = this.getTableActionButtons(gameState)
+    if (actionButtons.length > 0) {
+      drawTableActionButtons(
+        this.ctx,
+        actionButtons,
+        this.hoveredTarget?.kind === 'action' ? this.hoveredTarget.id : null,
+        this.pressedActionId,
+        pal.theme.border,
+        animTick,
+      )
+    }
 
     // Stage-contained trap trigger action FX (flying snatched chip / blackout smoke / iron chains) + cut-in banner
     if (this.trapSeq) {

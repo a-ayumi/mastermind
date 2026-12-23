@@ -45,7 +45,7 @@ import {
 import type { DealerId, DealerMood, DealerReaction } from './ui/dealer.ts'
 import { createTrapIconSvg } from './ui/props.ts'
 import { StageRenderer } from './ui/stageCanvas.ts'
-import type { PreloadEntry } from './ui/stageCanvas.ts'
+import type { PreloadEntry, StageInteractiveLayout } from './ui/stageCanvas.ts'
 
 type StatsBucketKey = 'overall' | PresetId | 'maker'
 
@@ -233,8 +233,6 @@ const btnMakerStart = getEl<HTMLButtonElement>('btn-maker-start')
 const errorBannerEl = getEl<HTMLElement>('error-banner')
 
 const breakerDockEl = getEl<HTMLElement>('breaker-dock')
-const activeRowEl = getEl<HTMLDivElement>('active-row')
-const colorPaletteEl = getEl<HTMLDivElement>('color-palette')
 const btnBackspace = getEl<HTMLButtonElement>('btn-backspace')
 const btnClear = getEl<HTMLButtonElement>('btn-clear')
 const btnCopyLast = getEl<HTMLButtonElement>('btn-copy-last')
@@ -296,10 +294,40 @@ let trapDraftColor: ColorId | null = null
 let aiAutoTimer: number | null = null
 let lastDealerReaction: DealerReaction | null = null
 
-const stageRenderer = new StageRenderer(stageCanvasEl, crtStageEl, (cutInMood) => {
-  dealerStageEl.dataset.mood = cutInMood
-  dealerMoodTagEl.textContent = MOOD_LABELS[cutInMood]
-})
+const stageRenderer = new StageRenderer(
+  stageCanvasEl,
+  crtStageEl,
+  (cutInMood) => {
+    dealerStageEl.dataset.mood = cutInMood
+    dealerMoodTagEl.textContent = MOOD_LABELS[cutInMood]
+  },
+  {
+    onSelectSlot: (slotIndex) => {
+      const s = engine.getState()
+      if (s.role !== 'breaker' || s.status !== 'playing') return
+      if (s.selectedSlot === slotIndex && s.currentGuess[slotIndex] !== null) {
+        engine.setSlot(slotIndex, null)
+      } else {
+        engine.selectSlot(slotIndex)
+      }
+    },
+    onPickColor: (colorId) => {
+      forcedMood = null
+      engine.pushColor(colorId)
+    },
+    onBackspace: () => engine.backspace(),
+    onClear: () => engine.clearCurrentGuess(),
+    onCopyLast: () => engine.copyLastGuess(),
+    onSubmit: () => {
+      forcedMood = null
+      engine.submitGuess()
+    },
+    onPlayAgain: () => {
+      forcedMood = null
+      engine.startNewGame()
+    },
+  },
+)
 
 function stopAiAuto(): void {
   if (aiAutoTimer !== null) {
@@ -431,8 +459,8 @@ function renderRoleBar(state: GameState): void {
 
 function renderSecretBar(state: GameState): void {
   if (
-    (state.role === 'maker' && state.phase === 'setup') ||
-    (state.role === 'breaker' && state.status === 'playing')
+    state.role === 'breaker' ||
+    (state.role === 'maker' && state.phase === 'setup')
   ) {
     secretRowEl.hidden = true
     return
@@ -450,22 +478,12 @@ function renderSecretBar(state: GameState): void {
 
   const label = document.createElement('span')
   label.className = 'secret-label'
-  if (state.role === 'maker') {
-    if (state.status === 'won') {
-      label.textContent = `防衛成功！AI撃退 (${state.history.length}手)`
-    } else if (state.status === 'lost') {
-      label.textContent = `解読された… (${state.history.length}手)`
-    } else {
-      label.textContent = `あなたの秘密 (${AI_LEVELS.find((a) => a.id === state.aiLevel)?.label ?? ''}AI戦)`
-    }
+  if (state.status === 'won') {
+    label.textContent = `防衛成功！AI撃退 (${state.history.length}手)`
+  } else if (state.status === 'lost') {
+    label.textContent = `解読された… (${state.history.length}手)`
   } else {
-    if (state.status === 'won') {
-      label.textContent = `完全勝利！ (${state.history.length}手 / 消費${state.attemptsUsed})`
-    } else if (state.status === 'lost') {
-      label.textContent = '敗北・正解:'
-    } else {
-      label.textContent = '秘密メダル:'
-    }
+    label.textContent = `あなたの秘密 (${AI_LEVELS.find((a) => a.id === state.aiLevel)?.label ?? ''}AI戦)`
   }
   left.appendChild(label)
 
@@ -482,19 +500,6 @@ function renderSecretBar(state: GameState): void {
   }
   left.appendChild(pegs)
   mainRow.appendChild(left)
-
-  if (state.role === 'breaker' && state.status !== 'playing') {
-    const againBtn = document.createElement('button')
-    againBtn.id = 'btn-play-again'
-    againBtn.type = 'button'
-    againBtn.className = 'btn btn-primary btn-sm'
-    againBtn.textContent = 'もう1回'
-    againBtn.addEventListener('click', () => {
-      forcedMood = null
-      engine.startNewGame()
-    })
-    mainRow.appendChild(againBtn)
-  }
 
   const children: HTMLElement[] = [mainRow]
 
@@ -537,16 +542,17 @@ function renderHistory(state: GameState): void {
     empty.textContent =
       state.role === 'maker'
         ? '「AIに1手進める」または「自動進行」でAIの推理を開始。'
-        : '上のメダルトレイ（または数字キー 1〜0）で並べて「決定」。'
+        : '机の上のメダルを選んで「決定」を押してください（数字キー 1〜0 も対応）。'
     historyListEl.replaceChildren(empty)
     lastRenderedHistoryLen = 0
     return
   }
 
   const rows: HTMLElement[] = []
-  for (const entry of state.history) {
+  for (let idx = state.history.length - 1; idx >= 0; idx--) {
+    const entry = state.history[idx]!
     const row = document.createElement('div')
-    row.className = 'history-row'
+    row.className = 'history-row' + (idx === state.history.length - 1 ? ' is-latest' : '')
 
     const main = document.createElement('div')
     main.className = 'history-row-main'
@@ -629,7 +635,7 @@ function renderHistory(state: GameState): void {
 
   historyListEl.replaceChildren(...rows)
   if (state.history.length > lastRenderedHistoryLen) {
-    historyListEl.scrollTop = historyListEl.scrollHeight
+    historyListEl.scrollTop = 0
   }
   lastRenderedHistoryLen = state.history.length
 }
@@ -861,63 +867,9 @@ function renderMakerSetupView(state: GameState): void {
 }
 
 function renderBreakerDock(state: GameState): void {
-  if (state.role !== 'breaker') {
-    breakerDockEl.hidden = true
-    return
-  }
-  breakerDockEl.hidden = false
-  const isPlaying = state.status === 'playing'
-
-  const slotNodes: HTMLElement[] = []
-  for (let i = 0; i < state.config.codeLength; i++) {
-    const colorId = state.currentGuess[i] ?? null
-    const slotBtn = createPegElement(colorId, {
-      isSlot: true,
-      selected: isPlaying && state.selectedSlot === i,
-      slotNumber: colorId === null ? i + 1 : undefined,
-    })
-    slotBtn.setAttribute('aria-label', `${i + 1}桁目のスロット`)
-    if (!isPlaying) {
-      ;(slotBtn as HTMLButtonElement).disabled = true
-    } else {
-      slotBtn.addEventListener('click', () => {
-        if (state.selectedSlot === i && colorId !== null) engine.setSlot(i, null)
-        else engine.selectSlot(i)
-      })
-    }
-    slotNodes.push(slotBtn)
-  }
-  activeRowEl.replaceChildren(...slotNodes)
-
-  const lockedSet = new Set(state.lockedColors)
-  const usedInOtherSlot = new Set<ColorId>()
-  if (!state.config.allowDuplicates) {
-    for (let i = 0; i < state.currentGuess.length; i++) {
-      const c = state.currentGuess[i]
-      if (i !== state.selectedSlot && c !== null) usedInOtherSlot.add(c)
-    }
-  }
-
-  const colorBtns: HTMLElement[] = []
-  for (let c = 0; c < state.config.colorCount; c++) {
-    const pc = getPaletteColor(c)
-    const isLocked = isPlaying && lockedSet.has(c)
-    colorBtns.push(
-      createCoinButton(c, {
-        label: isLocked ? '封印' : pc.name,
-        disabled: !isPlaying || isLocked,
-        locked: isLocked,
-        dupBlocked: isPlaying && usedInOtherSlot.has(c),
-        onClick: () => engine.pushColor(c),
-      }),
-    )
-  }
-  colorPaletteEl.replaceChildren(...colorBtns)
-
-  btnBackspace.disabled = !isPlaying
-  btnClear.disabled = !isPlaying
-  btnCopyLast.disabled = !isPlaying || state.history.length === 0
-  btnSubmit.disabled = !isPlaying
+  // All Breaker medallion selection, slot picking, and action buttons live directly on the tabletop stage
+  breakerDockEl.hidden = true
+  const isPlaying = state.role === 'breaker' && state.status === 'playing'
   btnGiveUp.disabled = !isPlaying
 }
 
@@ -1593,6 +1545,8 @@ interface MastermindDebugApi {
   traps: () => readonly TrapCard[]
   dealer: () => DealerReaction | null
   dealerPreloaded: () => PreloadEntry[]
+  stageLayout: () => StageInteractiveLayout
+  stageClick: (cx: number, cy: number) => boolean
   setDealer: (dealerId: DealerId) => DealerId
   getDealer: () => DealerId
   setPalette: (mode: PaletteMode) => StagePaletteId
@@ -1625,6 +1579,8 @@ window.__mastermind = {
   traps: () => engine.getTraps(),
   dealer: () => lastDealerReaction,
   dealerPreloaded: () => stageRenderer.getPreloadStatuses(),
+  stageLayout: () => stageRenderer.getInteractiveLayout(),
+  stageClick: (cx, cy) => stageRenderer.clickAtCanvas(cx, cy),
   setDealer: (dealerId) => {
     setDealer(dealerId, true)
     return visualPrefs.dealerId
