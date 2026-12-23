@@ -10,9 +10,9 @@ os.makedirs(SHOTS, exist_ok=True)
 
 
 def wait_for_stage_preload(page):
-    # 2 (bg, table) + 3 (indoor NPCs) + 11 (valenti) + 6 (aurelius) + 6 (kain) = 28 sprites
+    # 2 (bg, table) + 3 (indoor NPCs) + 11 (valenti) + 6 (aurelius v2) + 3 (kain v2) = 25 sprites
     page.wait_for_function(
-        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 28 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 25 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
         timeout=12000,
     )
 
@@ -217,12 +217,12 @@ def main():
             assert page.locator("#modal-settings .pal-mini-btn").count() == 8
             page.screenshot(path=os.path.join(SHOTS, "v10_settings.png"))
 
-            # Open Gallery via Settings for KAIN -> verify 6 expression cards
+            # Open Gallery via Settings for KAIN -> verify 3 v2 expression cards
             page.locator("#btn-open-gallery").click()
             page.wait_for_timeout(200)
             assert not page.locator("#modal-gallery").is_hidden()
-            assert page.locator(".gal-mood-card").count() == 6, (
-                f"Expected 6 gallery cards for Kain, got {page.locator('.gal-mood-card').count()}"
+            assert page.locator(".gal-mood-card").count() == 3, (
+                f"Expected 3 gallery cards for Kain v2, got {page.locator('.gal-mood-card').count()}"
             )
             page.locator("#btn-gallery-done").click()
 

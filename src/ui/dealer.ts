@@ -58,7 +58,7 @@ export const DEALER_PROFILES: Readonly<Record<DealerId, DealerProfile>> = {
     name: 'KAIN',
     displayName: 'カイン',
     title: '闇卓の黒衣勝負師',
-    availableMoods: ['calm', 'smug', 'glare', 'nervous', 'panic', 'utter_defeat'],
+    availableMoods: ['calm', 'smug', 'utter_defeat'],
   },
 }
 
@@ -68,6 +68,17 @@ export function isValidDealerId(v: unknown): v is DealerId {
 
 export function resolveDealerSpriteMood(dealerId: DealerId, mood: DealerMood): DealerMood {
   if (dealerId === 'valenti') return mood
+  if (dealerId === 'kain') {
+    switch (mood) {
+      case 'calm':
+      case 'glare':
+        return 'calm'
+      case 'smug':
+        return 'smug'
+      default:
+        return 'utter_defeat'
+    }
+  }
   switch (mood) {
     case 'calm':
     case 'smug':
