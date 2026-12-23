@@ -21,7 +21,7 @@
             </div>
             <div class="retro-dialog">
               <div class="retro-dialog-head">
-                <span class="retro-dialog-name">VALENTI</span>
+                <span id="dealer-name-label" class="retro-dialog-name">VALENTI</span>
                 <span id="dealer-mood-tag" class="dealer-mood-tag">余裕・不敵</span>
                 <span id="dealer-role-label" class="dealer-role-label">出題ディーラー</span>
               </div>
@@ -35,7 +35,6 @@
 
         <!-- Right / Bottom: Retro Game Board & Medallion Controls (History at very bottom) -->
         <div class="game-col">
-          <section id="trap-alert-banner" class="trap-alert-banner" role="status" hidden></section>
           <section id="error-banner" class="error-banner" role="alert" hidden></section>
           <section id="secret-row" class="secret-bar" aria-label="秘密コード"></section>
 
@@ -141,7 +140,7 @@
             <div id="gallery-palettes" class="gallery-palette-grid"></div>
           </div>
           <div class="settings-section">
-            <div class="section-label">ヴァレンティ表情プレビュー（クリックで舞台に反映）</div>
+            <div id="gallery-moods-label" class="section-label">ディーラー表情プレビュー（クリックで舞台に反映）</div>
             <div id="gallery-moods" class="gallery-mood-grid"></div>
           </div>
         </div>
@@ -152,7 +151,7 @@
       </div>
     </div>
 
-    <!-- Settings Modal (Consolidated Menu, Role, Palette, CRT & Rules) -->
+    <!-- Settings Modal (Consolidated Menu, Dealer, Role, Palette, CRT & Rules) -->
     <div id="modal-settings" class="modal-backdrop" hidden>
       <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="modal-header">
@@ -169,6 +168,10 @@
               <button id="btn-open-stats" class="btn btn-secondary btn-sm" type="button">戦績・記録</button>
               <button id="btn-open-gallery" class="btn btn-secondary btn-sm" type="button">表情ギャラリー</button>
             </div>
+          </div>
+          <div class="settings-section">
+            <div class="section-label">ディーラー選択</div>
+            <div id="dealer-selector" class="dealer-selector-grid" aria-label="ディーラー選択"></div>
           </div>
           <div class="settings-section">
             <div class="section-label">対戦モード（ロール）</div>

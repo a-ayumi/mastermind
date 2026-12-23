@@ -34,12 +34,15 @@ import {
 } from './ui/jojoPalettes.ts'
 import type { PaletteMode, StagePaletteId } from './ui/jojoPalettes.ts'
 import {
-  DEALER_MOODS,
+  DEALER_IDS,
+  DEALER_PROFILES,
   MOOD_LABELS,
   buildPreviewReaction,
   evaluateDealerReaction,
+  getDealerSpriteUrl,
+  isValidDealerId,
 } from './ui/dealer.ts'
-import type { DealerMood, DealerReaction } from './ui/dealer.ts'
+import type { DealerId, DealerMood, DealerReaction } from './ui/dealer.ts'
 import { createTrapIconSvg } from './ui/props.ts'
 import { StageRenderer } from './ui/stageCanvas.ts'
 import type { PreloadEntry } from './ui/stageCanvas.ts'
@@ -51,6 +54,7 @@ const VISUAL_PREFS_KEY = 'mastermind.visualPrefs.v1'
 interface VisualPrefs {
   paletteMode: PaletteMode
   crt: boolean
+  dealerId: DealerId
 }
 
 const VALID_PALETTE_MODES: ReadonlySet<string> = new Set(['auto', ...STAGE_PALETTE_IDS])
@@ -58,16 +62,17 @@ const VALID_PALETTE_MODES: ReadonlySet<string> = new Set(['auto', ...STAGE_PALET
 function loadVisualPrefs(): VisualPrefs {
   try {
     const raw = window.localStorage.getItem(VISUAL_PREFS_KEY)
-    if (!raw) return { paletteMode: 'auto', crt: true }
+    if (!raw) return { paletteMode: 'auto', crt: true, dealerId: 'valenti' }
     const parsed = JSON.parse(raw) as Partial<VisualPrefs>
     const paletteMode =
       typeof parsed.paletteMode === 'string' && VALID_PALETTE_MODES.has(parsed.paletteMode)
         ? (parsed.paletteMode as PaletteMode)
         : 'auto'
     const crt = typeof parsed.crt === 'boolean' ? parsed.crt : true
-    return { paletteMode, crt }
+    const dealerId: DealerId = isValidDealerId(parsed.dealerId) ? parsed.dealerId : 'valenti'
+    return { paletteMode, crt, dealerId }
   } catch {
-    return { paletteMode: 'auto', crt: true }
+    return { paletteMode: 'auto', crt: true, dealerId: 'valenti' }
   }
 }
 
@@ -172,10 +177,6 @@ function formatRuleSummary(config: GameConfig): string {
   return `${presetLabel} ・ ${config.codeLength}桁 / ${config.colorCount}色 / ${dupLabel} / ${config.maxAttempts}回 / 罠${config.trapCount}`
 }
 
-function formatTrapEffectNoEmoji(text: string): string {
-  return text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').trim()
-}
-
 const engine = new MastermindEngine()
 let visualPrefs: VisualPrefs = loadVisualPrefs()
 let forcedMood: DealerMood | null = null
@@ -194,13 +195,14 @@ const btnRoleMaker = getEl<HTMLButtonElement>('btn-role-maker')
 const dealerStageEl = getEl<HTMLElement>('dealer-stage')
 const crtStageEl = getEl<HTMLDivElement>('crt-stage')
 const stageCanvasEl = getEl<HTMLCanvasElement>('stage-canvas')
+const dealerNameLabelEl = getEl<HTMLSpanElement>('dealer-name-label')
 const dealerMoodTagEl = getEl<HTMLSpanElement>('dealer-mood-tag')
 const dealerRoleLabelEl = getEl<HTMLSpanElement>('dealer-role-label')
 const dealerSpeechEl = getEl<HTMLSpanElement>('dealer-speech')
+const dealerSelectorEl = getEl<HTMLDivElement>('dealer-selector')
 const paletteStripEl = getEl<HTMLDivElement>('palette-strip')
 const toggleCrtEl = getEl<HTMLInputElement>('toggle-crt')
 
-const trapAlertBannerEl = getEl<HTMLElement>('trap-alert-banner')
 const secretRowEl = getEl<HTMLElement>('secret-row')
 
 const boardAreaEl = getEl<HTMLElement>('board-area')
@@ -251,6 +253,7 @@ const btnGalleryClose = getEl<HTMLButtonElement>('btn-gallery-close')
 const btnGalleryDone = getEl<HTMLButtonElement>('btn-gallery-done')
 const btnGalleryClearMood = getEl<HTMLButtonElement>('btn-gallery-clear-mood')
 const galleryPalettesEl = getEl<HTMLDivElement>('gallery-palettes')
+const galleryMoodsLabelEl = getEl<HTMLDivElement>('gallery-moods-label')
 const galleryMoodsEl = getEl<HTMLDivElement>('gallery-moods')
 
 // Settings modal elements
@@ -316,6 +319,51 @@ function setPaletteMode(mode: PaletteMode, triggerFlash = true): void {
   if (!modalGallery.hidden) renderGalleryModal()
 }
 
+function setDealer(dealerId: DealerId, triggerFlash = true): void {
+  if (!isValidDealerId(dealerId)) return
+  if (visualPrefs.dealerId === dealerId) return
+  visualPrefs = { ...visualPrefs, dealerId }
+  saveVisualPrefs(visualPrefs)
+  forcedMood = null
+  render(engine.getState(), triggerFlash)
+  if (!modalGallery.hidden) renderGalleryModal()
+}
+
+function renderDealerSelector(): void {
+  const btns = DEALER_IDS.map((id) => {
+    const profile = DEALER_PROFILES[id]
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'dealer-pick-btn' + (visualPrefs.dealerId === id ? ' is-active' : '')
+    btn.dataset.dealerId = id
+
+    const img = document.createElement('img')
+    img.className = 'dealer-pick-thumb'
+    img.src = getDealerSpriteUrl(id, 'calm')
+    img.alt = profile.displayName
+    img.draggable = false
+    btn.appendChild(img)
+
+    const info = document.createElement('div')
+    info.className = 'dealer-pick-info'
+
+    const name = document.createElement('span')
+    name.className = 'dealer-pick-name'
+    name.textContent = profile.name
+    info.appendChild(name)
+
+    const title = document.createElement('span')
+    title.className = 'dealer-pick-title'
+    title.textContent = profile.title
+    info.appendChild(title)
+
+    btn.appendChild(info)
+    btn.addEventListener('click', () => setDealer(id, true))
+    return btn
+  })
+  dealerSelectorEl.replaceChildren(...btns)
+}
+
 function renderPaletteStrip(): void {
   const modes: PaletteMode[] = ['auto', ...STAGE_PALETTE_IDS]
   const btns = modes.map((mode) => {
@@ -339,10 +387,12 @@ function renderPaletteStrip(): void {
 }
 
 function renderStageAndProps(state: GameState, triggerFlash = false): void {
-  const baseReaction = evaluateDealerReaction(state)
+  const baseReaction = evaluateDealerReaction(state, visualPrefs.dealerId)
   const effectivePalette = resolveEffectivePalette(baseReaction)
   const reaction =
-    forcedMood !== null ? buildPreviewReaction(forcedMood, effectivePalette) : baseReaction
+    forcedMood !== null
+      ? buildPreviewReaction(forcedMood, effectivePalette, visualPrefs.dealerId)
+      : baseReaction
 
   lastDealerReaction = reaction
   activePaletteId = effectivePalette
@@ -353,11 +403,13 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
   toggleCrtEl.checked = visualPrefs.crt
 
   dealerStageEl.dataset.mood = reaction.mood
+  dealerNameLabelEl.textContent = reaction.dealerName
   dealerMoodTagEl.textContent = forcedMood !== null ? `試見:${reaction.moodLabel}` : reaction.moodLabel
   dealerRoleLabelEl.textContent =
     state.role === 'maker' ? '挑戦ギャンブラー' : '出題ディーラー'
   dealerSpeechEl.textContent = `「${reaction.line}」`
 
+  renderDealerSelector()
   renderPaletteStrip()
 
   stageRenderer.update(
@@ -375,29 +427,6 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
 function renderRoleBar(state: GameState): void {
   btnRoleBreaker.classList.toggle('is-active', state.role === 'breaker')
   btnRoleMaker.classList.toggle('is-active', state.role === 'maker')
-}
-
-function renderTrapAlert(state: GameState): void {
-  if (
-    (state.role === 'maker' && state.phase === 'setup') ||
-    state.lastTriggeredTraps.length === 0
-  ) {
-    trapAlertBannerEl.hidden = true
-    trapAlertBannerEl.replaceChildren()
-    return
-  }
-
-  trapAlertBannerEl.hidden = false
-  const lines = state.lastTriggeredTraps.map((ev) => {
-    const line = document.createElement('div')
-    line.className = 'trap-alert-line'
-    line.appendChild(createTrapIconSvg(ev.type, 14))
-    const span = document.createElement('span')
-    span.textContent = formatTrapEffectNoEmoji(ev.effectSummary)
-    line.appendChild(span)
-    return line
-  })
-  trapAlertBannerEl.replaceChildren(...lines)
 }
 
 function renderSecretBar(state: GameState): void {
@@ -543,14 +572,6 @@ function renderHistory(state: GameState): void {
       badge.appendChild(createTrapIconSvg('blackout', 12))
       const t = document.createElement('span')
       t.textContent = '?H ?B'
-      badge.appendChild(t)
-      fbEl.appendChild(badge)
-    } else if (entry.feedbackVisibility === 'blur_total') {
-      const badge = document.createElement('span')
-      badge.className = 'fb-obscured mono-text'
-      badge.appendChild(createTrapIconSvg('blur_total', 12))
-      const t = document.createElement('span')
-      t.textContent = `計${entry.feedback.hits + entry.feedback.blows}`
       badge.appendChild(t)
       fbEl.appendChild(badge)
     } else {
@@ -932,7 +953,6 @@ function render(state: GameState, triggerFlash = false): void {
   ruleSummaryEl.textContent = formatRuleSummary(state.config)
   renderRoleBar(state)
   renderStageAndProps(state, triggerFlash)
-  renderTrapAlert(state)
   renderSecretBar(state)
   renderHistory(state)
   renderMakerSetupView(state)
@@ -985,7 +1005,10 @@ function renderGalleryModal(): void {
   })
   galleryPalettesEl.replaceChildren(...palBtns)
 
-  const moodCards = DEALER_MOODS.map((mood, idx) => {
+  const activeDealer = DEALER_PROFILES[visualPrefs.dealerId]
+  galleryMoodsLabelEl.textContent = `${activeDealer.displayName}（${activeDealer.name}）表情プレビュー（全${activeDealer.availableMoods.length}種・クリックで舞台に反映）`
+
+  const moodCards = activeDealer.availableMoods.map((mood, idx) => {
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = 'gal-mood-card' + (forcedMood === mood ? ' is-active' : '')
@@ -993,7 +1016,7 @@ function renderGalleryModal(): void {
 
     const img = document.createElement('img')
     img.className = 'gallery-thumb'
-    img.src = `./assets/stage/valenti_${mood}.png`
+    img.src = getDealerSpriteUrl(visualPrefs.dealerId, mood)
     img.alt = MOOD_LABELS[mood]
     img.draggable = false
     btn.appendChild(img)
@@ -1570,6 +1593,8 @@ interface MastermindDebugApi {
   traps: () => readonly TrapCard[]
   dealer: () => DealerReaction | null
   dealerPreloaded: () => PreloadEntry[]
+  setDealer: (dealerId: DealerId) => DealerId
+  getDealer: () => DealerId
   setPalette: (mode: PaletteMode) => StagePaletteId
   getPalette: () => { mode: PaletteMode; active: StagePaletteId }
   previewMood: (mood: DealerMood | null) => DealerReaction | null
@@ -1600,6 +1625,11 @@ window.__mastermind = {
   traps: () => engine.getTraps(),
   dealer: () => lastDealerReaction,
   dealerPreloaded: () => stageRenderer.getPreloadStatuses(),
+  setDealer: (dealerId) => {
+    setDealer(dealerId, true)
+    return visualPrefs.dealerId
+  },
+  getDealer: () => visualPrefs.dealerId,
   setPalette: (mode) => {
     setPaletteMode(mode, true)
     return activePaletteId

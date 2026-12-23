@@ -1,6 +1,8 @@
 import type { Code, ColorId, GameConfig } from './types.ts'
 
-export type TrapType = 'extra_cost' | 'blackout' | 'blur_total' | 'lock_color'
+export type TrapType = 'extra_cost' | 'blackout' | 'lock_color'
+
+export type TrapHintKind = 'slot' | 'color'
 
 export type FeedbackVisibility = 'normal' | 'blur_total' | 'blackout'
 
@@ -18,6 +20,15 @@ export interface TrapCard {
   readonly colorId: ColorId
   readonly triggered: boolean
   readonly triggeredTurn: number | null
+  readonly hintKind?: TrapHintKind
+}
+
+export interface TrapHint {
+  readonly trapId: string
+  readonly kind: TrapHintKind
+  readonly value: number
+  readonly triggered: boolean
+  readonly type: TrapType
 }
 
 export interface TriggeredTrapEvent {
@@ -40,34 +51,27 @@ export interface TrapResolutionResult {
 export const TRAP_TYPES: readonly TrapType[] = [
   'extra_cost',
   'blackout',
-  'blur_total',
   'lock_color',
 ]
 
 export const TRAP_CATALOG: Readonly<Record<TrapType, TrapDefinition>> = {
   extra_cost: {
     type: 'extra_cost',
-    label: 'タイムボム',
-    badge: '💣',
-    shortDesc: '残り手番を追加で1消費',
+    label: 'チップ強奪',
+    badge: '!',
+    shortDesc: '残りメダルを1枚奪われる',
   },
   blackout: {
     type: 'blackout',
-    label: 'ジャミング',
-    badge: '🌫️',
-    shortDesc: 'この手のHit/Blow判定を遮断(?H ?B)',
-  },
-  blur_total: {
-    type: 'blur_total',
-    label: 'スモーク',
-    badge: '💨',
-    shortDesc: 'Hit+Blowの合計数のみ表示',
+    label: '目隠し',
+    badge: '?',
+    shortDesc: 'この手のHit/Blow判定を隠される',
   },
   lock_color: {
     type: 'lock_color',
-    label: '色封印',
-    badge: '🔒',
-    shortDesc: '踏んだ色を次の1ターン使用禁止',
+    label: '色縛り',
+    badge: 'X',
+    shortDesc: '踏んだ色を次の1手だけ封印',
   },
 }
 
@@ -177,8 +181,8 @@ export function generateCpuTraps(
   const count = Math.min(config.trapCount, candidates.length)
   const traps: TrapCard[] = []
   for (let i = 0; i < count; i++) {
-    const cell = candidates[i]
-    const type = allowedTypes[i % allowedTypes.length]
+    const cell = candidates[i]!
+    const type = allowedTypes[i % allowedTypes.length]!
     traps.push({
       id: `${idPrefix}-${i + 1}`,
       type,
@@ -186,9 +190,23 @@ export function generateCpuTraps(
       colorId: cell.colorId,
       triggered: false,
       triggeredTurn: null,
+      hintKind: i % 2 === 0 ? 'slot' : 'color',
     })
   }
   return traps
+}
+
+export function buildTrapHints(traps: readonly TrapCard[]): TrapHint[] {
+  return traps.map((trap, idx) => {
+    const kind: TrapHintKind = trap.hintKind ?? (idx % 2 === 0 ? 'slot' : 'color')
+    return {
+      trapId: trap.id,
+      kind,
+      value: kind === 'slot' ? trap.slotIndex : trap.colorId,
+      triggered: trap.triggered,
+      type: trap.type,
+    }
+  })
 }
 
 export function resolveTrapsForGuess(
@@ -208,27 +226,22 @@ export function resolveTrapsForGuess(
   for (const trap of traps) {
     if (!trap.triggered && guess[trap.slotIndex] === trap.colorId) {
       const def = TRAP_CATALOG[trap.type]
-      let effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] ${def.badge}${def.label}発動`
+      let effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] ${def.label}発動`
 
       if (trap.type === 'extra_cost') {
         extraCost += 1
-        effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 💣タイムボム発動（消費手番+1）`
+        effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] チップ強奪（残メダル-1）`
       } else if (trap.type === 'blackout') {
         feedbackVisibility = 'blackout'
-        effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 🌫️ジャミング発動（判定遮断）`
-      } else if (trap.type === 'blur_total') {
-        if (feedbackVisibility !== 'blackout') {
-          feedbackVisibility = 'blur_total'
-        }
-        effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 💨スモーク発動（合計数のみ表示）`
+        effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 目隠し（判定隠蔽）`
       } else if (trap.type === 'lock_color') {
         if (nextLockedColors.includes(trap.colorId)) {
-          effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 🔒色封印発動（重複封印）`
+          effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 色縛り（重複封印）`
         } else if (canApplyColorLock(config, nextLockedColors.length)) {
           nextLockedColors.push(trap.colorId)
-          effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 🔒色封印発動（色${trap.colorId + 1}を次ターン禁止）`
+          effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 色縛り（色${trap.colorId + 1}を次手封印）`
         } else {
-          effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 🔒色封印発動（手詰まり回避のため見送り）`
+          effectSummary = `${trap.slotIndex + 1}桁目[色${trap.colorId + 1}] 色縛り（手詰まり回避で見送り）`
         }
       }
 

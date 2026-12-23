@@ -1,5 +1,10 @@
-import type { ColorId, GameState } from '../core/index.ts'
-import { DEALER_MOODS } from './dealer.ts'
+import type { ColorId, GameState, TriggeredTrapEvent } from '../core/index.ts'
+import {
+  DEALER_IDS,
+  DEALER_PROFILES,
+  getDealerSpriteUrl,
+  resolveDealerSpriteKey,
+} from './dealer.ts'
 import type { DealerMood, DealerReaction } from './dealer.ts'
 import {
   getStagePalette,
@@ -9,11 +14,14 @@ import {
 import type { StagePaletteId } from './jojoPalettes.ts'
 import { drawTableMedallion } from './medallions.ts'
 import {
+  drawCoinLandingFx,
   drawPixelChipStack,
   drawPixelGlassRipples,
   drawPixelMintSteam,
   drawPixelTensionAura,
   drawPixelTrapCards,
+  drawStageCutInBanner,
+  drawTrapActionFx,
 } from './tablePropsPx.ts'
 
 export const STAGE_W = 480
@@ -33,6 +41,8 @@ export interface StageSnapshot {
   readonly forcedMood: DealerMood | null
 }
 
+type CharActionKind = 'nod' | 'lunge' | 'recoil' | 'collapse'
+
 export class StageRenderer {
   private readonly ctx: CanvasRenderingContext2D
   private readonly stageEl: HTMLElement
@@ -51,9 +61,18 @@ export class StageRenderer {
 
   private lastPaletteId: StagePaletteId | null = null
   private lastGameWon = false
+  private lastHistoryLen = 0
+  private lastGuessSnap: Array<ColorId | null> = []
+
   private cutInQueue: DealerMood[] = []
   private cutInMood: DealerMood | null = null
   private cutInTicksLeft = 0
+
+  // Living character action & tabletop animation states (20fps ticks)
+  private charAction: { kind: CharActionKind; tick: number; duration: number } | null = null
+  private coinDropFx: { slotIndex: number; tick: number; duration: number } | null = null
+  private pinRevealFx: { tick: number; duration: number } | null = null
+  private trapSeq: { event: TriggeredTrapEvent; tick: number; duration: number } | null = null
 
   private snapshot: StageSnapshot | null = null
   private onMoodVisualChange?: (mood: DealerMood) => void
@@ -76,10 +95,11 @@ export class StageRenderer {
 
     this.startPreload()
     this.timerId = window.setInterval(() => {
-      this.tick = (this.tick + 1) % 240
+      this.tick = (this.tick + 1) % 2400
       this.advanceCutIn()
+      this.advanceActionFx()
       this.draw()
-    }, 125)
+    }, 50)
   }
 
   public dispose(): void {
@@ -102,11 +122,61 @@ export class StageRenderer {
   public update(next: StageSnapshot, options?: { triggerFlash?: boolean }): void {
     const prevPalette = this.lastPaletteId
     const wasWon = this.lastGameWon
-    const isWon = next.gameState.status === 'won' && next.forcedMood === null
+    const prevHistoryLen = this.lastHistoryLen
+    const gs = next.gameState
+    const isWon = gs.status === 'won' && next.forcedMood === null
+
+    // Detect newly placed medallion on active slots for drop bounce + Valenti nod
+    if (gs.role === 'breaker' && gs.status === 'playing' && gs.history.length === prevHistoryLen) {
+      for (let i = 0; i < gs.currentGuess.length; i++) {
+        const cur = gs.currentGuess[i] ?? null
+        const prev = this.lastGuessSnap[i] ?? null
+        if (cur !== null && cur !== prev) {
+          this.coinDropFx = { slotIndex: i, tick: 0, duration: 10 }
+          if (!this.charAction || this.charAction.kind === 'nod') {
+            this.charAction = { kind: 'nod', tick: 0, duration: 8 }
+          }
+          break
+        }
+      }
+    }
+
+    // Detect newly submitted turn (trap trigger / high-hit recoil / pin reveal)
+    if (gs.history.length > prevHistoryLen) {
+      this.pinRevealFx = { tick: 0, duration: 18 }
+      if (gs.lastTriggeredTraps.length > 0) {
+        this.trapSeq = {
+          event: gs.lastTriggeredTraps[0]!,
+          tick: 0,
+          duration: 42,
+        }
+        this.charAction = { kind: 'lunge', tick: 0, duration: 24 }
+        this.triggerShiftFlash()
+      } else {
+        const lastEntry = gs.history[gs.history.length - 1]
+        const highHit =
+          lastEntry &&
+          lastEntry.feedbackVisibility === 'normal' &&
+          lastEntry.feedback.hits >= Math.max(2, gs.config.codeLength - 1)
+        if (highHit || next.reaction.tension >= 3) {
+          this.charAction = { kind: 'recoil', tick: 0, duration: 18 }
+        } else {
+          this.charAction = { kind: 'nod', tick: 0, duration: 10 }
+        }
+      }
+    } else if (gs.history.length === 0 && prevHistoryLen > 0) {
+      // New game reset
+      this.trapSeq = null
+      this.pinRevealFx = null
+      this.coinDropFx = null
+      this.charAction = null
+    }
 
     this.snapshot = next
     this.lastPaletteId = next.paletteId
     this.lastGameWon = isWon
+    this.lastHistoryLen = gs.history.length
+    this.lastGuessSnap = [...gs.currentGuess]
 
     // Trigger 3-beat defeat collapse sequence when transitioning into victory
     if (
@@ -118,7 +188,8 @@ export class StageRenderer {
       this.cutInQueue = [...next.reaction.defeatCutIn]
       this.cutInMood = this.cutInQueue.shift() ?? null
       this.cutInTicksLeft =
-        this.cutInMood === 'breakdown' || this.cutInMood === 'meltdown' ? 5 : 6
+        this.cutInMood === 'breakdown' || this.cutInMood === 'meltdown' ? 12 : 14
+      this.charAction = { kind: 'collapse', tick: 0, duration: 30 }
       this.triggerShiftFlash()
       if (this.cutInMood && this.onMoodVisualChange) {
         this.onMoodVisualChange(this.cutInMood)
@@ -134,6 +205,33 @@ export class StageRenderer {
     }
 
     this.draw()
+  }
+
+  private advanceActionFx(): void {
+    if (this.charAction) {
+      this.charAction.tick += 1
+      if (this.charAction.tick >= this.charAction.duration) {
+        this.charAction = null
+      }
+    }
+    if (this.coinDropFx) {
+      this.coinDropFx.tick += 1
+      if (this.coinDropFx.tick >= this.coinDropFx.duration) {
+        this.coinDropFx = null
+      }
+    }
+    if (this.pinRevealFx) {
+      this.pinRevealFx.tick += 1
+      if (this.pinRevealFx.tick >= this.pinRevealFx.duration) {
+        this.pinRevealFx = null
+      }
+    }
+    if (this.trapSeq) {
+      this.trapSeq.tick += 1
+      if (this.trapSeq.tick >= this.trapSeq.duration) {
+        this.trapSeq = null
+      }
+    }
   }
 
   public triggerShiftFlash(): void {
@@ -158,11 +256,15 @@ export class StageRenderer {
     const manifest: Array<{ key: string; src: string }> = [
       { key: 'bg', src: './assets/stage/bg_ruined.png' },
       { key: 'table', src: './assets/stage/table_clean.png' },
-      ...DEALER_MOODS.map((mood) => ({
-        key: mood,
-        src: `./assets/stage/valenti_${mood}.png`,
-      })),
     ]
+    for (const dealerId of DEALER_IDS) {
+      for (const mood of DEALER_PROFILES[dealerId].availableMoods) {
+        manifest.push({
+          key: resolveDealerSpriteKey(dealerId, mood),
+          src: getDealerSpriteUrl(dealerId, mood),
+        })
+      }
+    }
 
     const promises = manifest.map(({ key, src }) => {
       const img = new Image()
@@ -285,9 +387,12 @@ export class StageRenderer {
           }
         }
       } else {
-        // Valenti semantic channel swap (hair / suit / cravat / gold / skin)
+        // Dealer semantic channel swap (hair / suit / cravat / gold / skin)
         const chSw = pal.swap.char
-        const isBleachedSoul = layerKey === 'soul_drain' || layerKey === 'utter_defeat'
+        const isBleachedSoul =
+          layerKey.endsWith('_soul_drain') || layerKey.endsWith('_utter_defeat')
+        const isAurelius = layerKey.startsWith('aurelius_')
+        const isKain = layerKey.startsWith('kain_')
         const cravatMinY = 132
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] === 0) continue
@@ -296,42 +401,101 @@ export class StageRenderer {
           const b = d[i + 2]!
           const [h, s, v] = rgbToHsv(r, g, b)
 
-          // Preserve jet-black manga ink & pure whites (eyes, teeth, shirt, sweat)
-          if (v < 0.15) continue
-          if (s < 0.15 && v > 0.62) continue
+          // Preserve jet-black manga ink & pure whites (eyes, teeth, shirt, silver hair, sweat)
+          if (v < 0.14) continue
+          if (s < 0.14 && v > 0.56) continue
 
           const y = Math.floor((i >> 2) / cw)
 
           let target: readonly [number, number, number] | null = null
-          if (!isBleachedSoul && h >= 190 && h <= 247 && s >= 0.16) {
-            target = chSw.hair
-          } else if (h >= 248 && h <= 322 && s >= 0.16) {
-            target = chSw.suit
-          } else if (y >= cravatMinY && (h >= 323 || h <= 13) && s >= 0.38) {
-            target = chSw.cravat
-          } else if (h >= 36 && h <= 68 && s >= 0.42) {
-            target = chSw.gold
-          } else if (!isBleachedSoul && h >= 8 && h <= 45 && v >= 0.22) {
-            if (chSw.paleSkin) {
-              const [nr, ng, nb] = hsvToRgb(
-                chSw.skinHueShift,
-                s * chSw.skinSatScale,
-                Math.min(1, v * 1.05),
-              )
-              d[i] = Math.round(r * 0.45 + nr * 0.55)
-              d[i + 1] = Math.round(g * 0.45 + ng * 0.55)
-              d[i + 2] = Math.round(b * 0.45 + nb * 0.55)
-            } else {
-              const [nr, ng, nb] = hsvToRgb(
-                h + chSw.skinHueShift,
-                Math.min(1, s * chSw.skinSatScale),
-                v,
-              )
-              d[i] = nr
-              d[i + 1] = ng
-              d[i + 2] = nb
+          if (isAurelius) {
+            if (y >= cravatMinY && (h >= 325 || h <= 14) && s >= 0.25) {
+              target = chSw.suit
+            } else if (h >= 34 && h <= 68 && s >= 0.4) {
+              target = chSw.gold
+            } else if (!isBleachedSoul && h >= 8 && h <= 45 && v >= 0.22 && y < 168) {
+              if (chSw.paleSkin) {
+                const [nr, ng, nb] = hsvToRgb(
+                  chSw.skinHueShift,
+                  s * chSw.skinSatScale,
+                  Math.min(1, v * 1.05),
+                )
+                d[i] = Math.round(r * 0.45 + nr * 0.55)
+                d[i + 1] = Math.round(g * 0.45 + ng * 0.55)
+                d[i + 2] = Math.round(b * 0.45 + nb * 0.55)
+              } else {
+                const [nr, ng, nb] = hsvToRgb(
+                  h + chSw.skinHueShift,
+                  Math.min(1, s * chSw.skinSatScale),
+                  v,
+                )
+                d[i] = nr
+                d[i + 1] = ng
+                d[i + 2] = nb
+              }
+              continue
             }
-            continue
+          } else if (isKain) {
+            if (y >= 112 && h >= 195 && h <= 265 && s >= 0.14) {
+              target = chSw.suit
+            } else if (y >= cravatMinY && (h >= 275 || h <= 10) && s >= 0.18) {
+              target = chSw.cravat
+            } else if (h >= 34 && h <= 68 && s >= 0.36) {
+              target = chSw.gold
+            } else if (!isBleachedSoul && h >= 8 && h <= 45 && v >= 0.22 && y < 176) {
+              if (chSw.paleSkin) {
+                const [nr, ng, nb] = hsvToRgb(
+                  chSw.skinHueShift,
+                  s * chSw.skinSatScale,
+                  Math.min(1, v * 1.05),
+                )
+                d[i] = Math.round(r * 0.45 + nr * 0.55)
+                d[i + 1] = Math.round(g * 0.45 + ng * 0.55)
+                d[i + 2] = Math.round(b * 0.45 + nb * 0.55)
+              } else {
+                const [nr, ng, nb] = hsvToRgb(
+                  h + chSw.skinHueShift,
+                  Math.min(1, s * chSw.skinSatScale),
+                  v,
+                )
+                d[i] = nr
+                d[i + 1] = ng
+                d[i + 2] = nb
+              }
+              continue
+            }
+          } else {
+            // Valenti
+            if (!isBleachedSoul && h >= 190 && h <= 247 && s >= 0.16) {
+              target = chSw.hair
+            } else if (h >= 248 && h <= 322 && s >= 0.16) {
+              target = chSw.suit
+            } else if (y >= cravatMinY && (h >= 323 || h <= 13) && s >= 0.38) {
+              target = chSw.cravat
+            } else if (h >= 36 && h <= 68 && s >= 0.42) {
+              target = chSw.gold
+            } else if (!isBleachedSoul && h >= 8 && h <= 45 && v >= 0.22) {
+              if (chSw.paleSkin) {
+                const [nr, ng, nb] = hsvToRgb(
+                  chSw.skinHueShift,
+                  s * chSw.skinSatScale,
+                  Math.min(1, v * 1.05),
+                )
+                d[i] = Math.round(r * 0.45 + nr * 0.55)
+                d[i + 1] = Math.round(g * 0.45 + ng * 0.55)
+                d[i + 2] = Math.round(b * 0.45 + nb * 0.55)
+              } else {
+                const [nr, ng, nb] = hsvToRgb(
+                  h + chSw.skinHueShift,
+                  Math.min(1, s * chSw.skinSatScale),
+                  v,
+                )
+                d[i] = nr
+                d[i + 1] = ng
+                d[i + 2] = nb
+              }
+              continue
+            }
           }
 
           if (target) {
@@ -375,6 +539,11 @@ export class StageRenderer {
   ): void {
     const count = Math.max(4, Math.min(10, state.config.colorCount))
     const lockedSet = new Set<ColorId>(state.lockedColors)
+    const colorHintSet = new Set<ColorId>(
+      state.trapHints
+        .filter((h) => !h.triggered && h.kind === 'color')
+        .map((h) => h.value),
+    )
 
     const backCount = count <= 5 ? count : Math.ceil(count / 2)
     const frontCount = count - backCount
@@ -393,6 +562,7 @@ export class StageRenderer {
         const cx = startX + i * stepX + dx
         const cy = baseY + i * stepY + dy
         const isLocked = lockedSet.has(cid)
+        const hasColorTrapHint = colorHintSet.has(cid)
         const stackHeight = isLocked ? 1 : 2 + (cid % 2)
         for (let h = 0; h < stackHeight; h++) {
           const isTop = h === stackHeight - 1
@@ -400,6 +570,15 @@ export class StageRenderer {
             locked: isTop && isLocked,
             numeral: isTop ? String(cid + 1) : '',
           })
+          // Telegraphed crimson/gold danger glint above color-hinted medallion stack
+          if (isTop && hasColorTrapHint && !isLocked && (this.tick % 16 < 10)) {
+            const gy = Math.round(cy - h * 4 - ry - 4)
+            const gx = Math.round(cx)
+            this.ctx.fillStyle = '#09060d'
+            this.ctx.fillRect(gx - 2, gy - 1, 5, 4)
+            this.ctx.fillStyle = this.tick % 8 < 4 ? '#ff4d63' : '#ffe47a'
+            this.ctx.fillRect(gx - 1, gy, 3, 2)
+          }
         }
       }
     }
@@ -410,12 +589,25 @@ export class StageRenderer {
     } else {
       const backIds = Array.from({ length: backCount }, (_, i) => i)
       const frontIds = Array.from({ length: frontCount }, (_, i) => backCount + i)
-      // Draw back row first (higher y means nearer camera)
       const backSpacing = backCount >= 5 ? 18.5 : 21.5
       const frontSpacing = frontCount >= 5 ? 18.5 : 21.5
       drawRow(backIds, 358, 260, backSpacing, 1.3, 8.4, 4.4)
       drawRow(frontIds, 364, 278, frontSpacing, 1.3, 8.8, 4.6)
     }
+  }
+
+  /**
+   * Computes center (x, y) for a given wager slot index on the marble table.
+   */
+  private getWagerSlotPos(len: number, idx: number, dx: number, dy: number): [number, number] {
+    const spacing = len >= 6 ? 24 : len === 5 ? 28 : 32
+    const totalW = (len - 1) * spacing
+    const centerX = 232
+    const startX = centerX - totalW / 2
+    const baseY = 256
+    const cx = startX + idx * spacing + dx
+    const cy = baseY + (idx === 0 || idx === len - 1 ? -1 : 1) + dy
+    return [cx, cy]
   }
 
   /**
@@ -461,18 +653,42 @@ export class StageRenderer {
       highlightIdx = state.role === 'breaker' ? state.selectedSlot : -1
     }
 
-    const spacing = len >= 6 ? 24 : len === 5 ? 28 : 32
+    const slotHintSet = new Set<number>(
+      state.trapHints
+        .filter((h) => !h.triggered && h.kind === 'slot')
+        .map((h) => h.value),
+    )
+
     const rx = len >= 6 ? 11.0 : len === 5 ? 12.2 : 13.4
     const ry = len >= 6 ? 5.6 : len === 5 ? 6.2 : 6.8
-    const totalW = (len - 1) * spacing
     const centerX = 232
-    const startX = centerX - totalW / 2
     const baseY = 256
 
     for (let i = 0; i < len; i++) {
       const cid = slots[i] ?? null
-      const cx = startX + i * spacing + dx
-      const cy = baseY + (i === 0 || i === len - 1 ? -1 : 1) + dy
+      const [cx, baseCy] = this.getWagerSlotPos(len, i, dx, dy)
+      let dropY = 0
+      let dropProgress = -1
+      if (this.coinDropFx && this.coinDropFx.slotIndex === i && cid !== null) {
+        dropProgress = this.coinDropFx.tick / this.coinDropFx.duration
+        if (dropProgress < 0.35) {
+          dropY = -Math.round((1 - dropProgress / 0.35) * 14)
+        } else if (dropProgress < 0.65) {
+          dropY = -Math.round(Math.sin(((dropProgress - 0.35) / 0.3) * Math.PI) * 3)
+        }
+      }
+      const cy = baseCy + dropY
+
+      // Telegraphed crimson/gold warning tick beneath slot-hinted position
+      if (slotHintSet.has(i)) {
+        const wy = Math.round(baseCy + ry + 5)
+        const wx = Math.round(cx)
+        this.ctx.fillStyle = '#09060d'
+        this.ctx.fillRect(wx - 4, wy - 1, 9, 3)
+        this.ctx.fillStyle = this.tick % 14 < 7 ? '#ff4d63' : '#f0c452'
+        this.ctx.fillRect(wx - 3, wy, 7, 1)
+      }
+
       if (cid === null) {
         drawTableMedallion(this.ctx, 0, cx, cy, rx, ry, 2, {
           empty: true,
@@ -482,16 +698,24 @@ export class StageRenderer {
         drawTableMedallion(this.ctx, cid, cx, cy, rx, ry, 4.2, {
           highlight: i === highlightIdx,
         })
+        if (dropProgress >= 0.3) {
+          drawCoinLandingFx(this.ctx, cx, baseCy + 2, (dropProgress - 0.3) / 0.7)
+        }
       }
     }
 
     if (showPins) {
       const pinStartX = centerX - ((len - 1) * 8) / 2 + dx
       const pinY = baseY + 15 + dy
+      const revealedCount = this.pinRevealFx
+        ? Math.min(len, Math.floor((this.pinRevealFx.tick / this.pinRevealFx.duration) * (len + 1)))
+        : len
+
       for (let i = 0; i < len; i++) {
         const px = pinStartX + i * 8
-        const isHit = i < pinHits
-        const isBlow = !isHit && i < pinHits + pinBlows
+        const isLit = i < revealedCount
+        const isHit = isLit && i < pinHits
+        const isBlow = isLit && !isHit && i < pinHits + pinBlows
         this.ctx.fillStyle = '#09060d'
         this.ctx.fillRect(px - 3, pinY - 3, 6, 6)
         this.ctx.fillStyle = isHit
@@ -511,6 +735,7 @@ export class StageRenderer {
   private drawAnimatedFx(
     mood: DealerMood,
     paletteId: StagePaletteId,
+    animTick: number,
     dxBg: number,
     dyBg: number,
     dxChar: number,
@@ -522,24 +747,24 @@ export class StageRenderer {
     const pal = getStagePalette(paletteId)
 
     // Delicate 1px curling pixel vapor from mint tea glass
-    drawPixelMintSteam(this.ctx, this.tick, dxTbl, dyTbl)
+    drawPixelMintSteam(this.ctx, animTick, dxTbl, dyTbl)
 
     // Hanging Moroccan lantern pixel glint
-    if (this.tick % 4 < 2) {
+    if (animTick % 4 < 2) {
       this.ctx.fillStyle = 'rgba(255, 246, 196, 0.68)'
       this.ctx.fillRect(322 + dxBg, 86 + dyBg, 2, 2)
       this.ctx.fillRect(434 + dxBg, 68 + dyBg, 2, 2)
     }
 
-    // Subtle 1px manga radial speedlines for intense expressions
+    // Subtle 1px manga radial speedlines for intense expressions or trap lunge
     if (forceSpeedlines) {
       const cx = 240
       const cy = 122
       const count =
         mood === 'breakdown' || mood === 'unhinged' || mood === 'meltdown' ? 68 : 48
       for (let i = 0; i < count; i++) {
-        const ang = (i / count) * Math.PI * 2 + (this.tick % 2) * 0.03
-        const inner = 104 + ((i * 23 + this.tick * 9) % 44)
+        const ang = (i / count) * Math.PI * 2 + (animTick % 2) * 0.03
+        const inner = 104 + ((i * 23 + animTick * 9) % 44)
         const outer = 320
         this.ctx.strokeStyle = i % 5 === 0 ? pal.theme.border : '#08060c'
         this.ctx.lineWidth = i % 7 === 0 ? 2 : 1
@@ -577,7 +802,7 @@ export class StageRenderer {
       const baseCx = 240 + dxChar
       const baseCy = 112 + dyChar
       for (const drop of drops) {
-        const p = ((this.tick + drop.phase) % 8) / 8
+        const p = ((animTick + drop.phase) % 8) / 8
         const px = Math.round(baseCx + drop.sx + drop.vx * p)
         const py = Math.round(baseCy + drop.sy + drop.vy * p * p)
         this.ctx.fillStyle = 'rgba(10, 10, 22, 0.72)'
@@ -595,13 +820,14 @@ export class StageRenderer {
     const { paletteId, reaction, gameState, parallaxEnabled, forcedMood } = this.snapshot
     const activeMood: DealerMood = forcedMood ?? this.cutInMood ?? reaction.mood
     const pal = getStagePalette(paletteId)
+    const animTick = Math.floor(this.tick / 2)
 
-    const idleX = Math.sin(this.tick * 0.08) * 0.25
-    const idleY = Math.cos(this.tick * 0.06) * 0.18
+    const idleX = Math.sin(this.tick * 0.04) * 0.25
+    const idleY = Math.cos(this.tick * 0.03) * 0.18
     const targetX = parallaxEnabled ? this.pointerX + idleX : 0
     const targetY = parallaxEnabled ? this.pointerY + idleY : 0
-    this.smoothX += (targetX - this.smoothX) * 0.22
-    this.smoothY += (targetY - this.smoothY) * 0.22
+    this.smoothX += (targetX - this.smoothX) * 0.14
+    this.smoothY += (targetY - this.smoothY) * 0.14
 
     const dxBg = Math.round(-this.smoothX * 6)
     const dyBg = Math.round(-this.smoothY * 3)
@@ -612,17 +838,49 @@ export class StageRenderer {
           ? 1
           : 0
     const trembleX =
-      trembleAmp > 0 && (this.tick & 1) === 1 ? (this.tick & 2 ? trembleAmp : -trembleAmp) : 0
-    const trembleY = trembleAmp >= 2 && (this.tick % 3 === 0) ? 1 : 0
+      trembleAmp > 0 && (animTick & 1) === 1 ? (animTick & 2 ? trembleAmp : -trembleAmp) : 0
+    const trembleY = trembleAmp >= 2 && (animTick % 3 === 0) ? 1 : 0
+
+    // Living Valenti breathing & reactive action motions (nod / lunge / recoil / collapse)
+    const breathSpeed = reaction.tension >= 2 ? 0.18 : 0.09
+    const breathY =
+      activeMood === 'utter_defeat'
+        ? 0
+        : Math.round(Math.sin(this.tick * breathSpeed) * (reaction.tension >= 2 ? 1.5 : 1.0))
+
+    let actionY = 0
+    let actionScale = 1
+    let tableShakeX = 0
+    if (this.charAction) {
+      const ap = this.charAction.tick / this.charAction.duration
+      if (this.charAction.kind === 'nod') {
+        actionY = Math.round(Math.sin(ap * Math.PI) * 3)
+      } else if (this.charAction.kind === 'lunge') {
+        const env = Math.sin(Math.min(1, ap * 1.2) * Math.PI)
+        actionScale = 1 + env * 0.07
+        actionY = Math.round(env * 4)
+      } else if (this.charAction.kind === 'recoil') {
+        const env = Math.sin(ap * Math.PI)
+        actionScale = 1 - env * 0.04
+        actionY = Math.round(-env * 5)
+        if (ap < 0.5) tableShakeX = (this.tick & 1) === 0 ? 2 : -2
+      } else if (this.charAction.kind === 'collapse') {
+        actionY = Math.round(Math.min(1, ap * 1.5) * 8)
+      }
+    } else if (activeMood === 'utter_defeat') {
+      actionY = 7
+    }
 
     const dxChar = Math.round(this.smoothX * 2) + trembleX
-    const dyChar = Math.round(this.smoothY * 1.5) + trembleY
-    const dxTbl = Math.round(this.smoothX * 8)
+    const dyChar = Math.round(this.smoothY * 1.5) + trembleY + breathY + actionY
+    const dxTbl = Math.round(this.smoothX * 8) + tableShakeX
     const dyTbl = Math.round(this.smoothY * 4)
 
     const bgLayer = this.getSwappedLayer('bg', paletteId)
+    const charSpriteKey = resolveDealerSpriteKey(reaction.dealerId, activeMood)
     const charLayer =
-      this.getSwappedLayer(activeMood, paletteId) ?? this.getSwappedLayer('calm', paletteId)
+      this.getSwappedLayer(charSpriteKey, paletteId) ??
+      this.getSwappedLayer(`${reaction.dealerId}_calm`, paletteId)
     const tblLayer = this.getSwappedLayer('table', paletteId)
 
     this.ctx.fillStyle = pal.theme.bg
@@ -638,40 +896,43 @@ export class StageRenderer {
       reaction.tension,
       pal.theme.border,
       pal.theme.dangerBorder,
-      this.tick,
+      animTick,
       dxChar,
       dyChar,
     )
 
     if (charLayer) {
-      this.ctx.drawImage(charLayer, 128 + dxChar, 22 + dyChar)
+      const cw = Math.round(charLayer.width * actionScale)
+      const ch = Math.round(charLayer.height * actionScale)
+      const cx = Math.round(128 + dxChar - (cw - charLayer.width) / 2)
+      const cy = Math.round(22 + dyChar - (ch - charLayer.height) * 0.45)
+      this.ctx.drawImage(charLayer, cx, cy, cw, ch)
     }
     if (tblLayer) {
       this.ctx.drawImage(tblLayer, dxTbl - 10, 12 + dyTbl, STAGE_W + 20, STAGE_H)
     }
 
     // High-craft 1px pixel-art glass meniscus ripples & ice glints
-    drawPixelGlassRipples(this.ctx, reaction.tension, this.tick, dxTbl, dyTbl)
+    drawPixelGlassRipples(this.ctx, reaction.tension, animTick, dxTbl, dyTbl)
 
     // Dynamic color-matched embossed medallions for ALL active colors
     this.drawMedallionBank(gameState, dxTbl, dyTbl)
 
-    // Dynamic wager row centered on the marble table
+    // Dynamic wager row centered on the marble table (with coin landing bounce & sequential pins)
     this.drawActiveWagerRow(gameState, paletteId, dxTbl, dyTbl)
 
     // High-craft 1px antique brass remaining chip stack & engraved tally plaque
     const remainingAttempts = Math.max(0, gameState.config.maxAttempts - gameState.attemptsUsed)
-    drawPixelChipStack(this.ctx, remainingAttempts, this.tick, dxTbl, dyTbl)
+    drawPixelChipStack(this.ctx, remainingAttempts, animTick, dxTbl, dyTbl)
 
-    // High-craft 1px perspective-tilted tarot/trap cards on tabletop
-    drawPixelTrapCards(
-      this.ctx,
-      gameState.totalTraps,
-      gameState.armedTrapCount,
-      this.tick,
-      dxTbl,
-      dyTbl,
-    )
+    // High-craft 1px perspective-tilted tarot/trap cards with telegraphed partial hints & flip FX
+    const springing = this.trapSeq
+      ? {
+          trapId: this.trapSeq.event.trapId,
+          progress: this.trapSeq.tick / this.trapSeq.duration,
+        }
+      : null
+    drawPixelTrapCards(this.ctx, gameState.trapHints, animTick, dxTbl, dyTbl, springing)
 
     const showSpeedlines =
       activeMood === 'glare' ||
@@ -680,11 +941,13 @@ export class StageRenderer {
       activeMood === 'meltdown' ||
       activeMood === 'breakdown' ||
       activeMood === 'soul_drain' ||
+      (this.charAction !== null && this.charAction.kind === 'lunge') ||
       (forcedMood === null && this.cutInMood === null && reaction.speedlines)
 
     this.drawAnimatedFx(
       activeMood,
       paletteId,
+      animTick,
       dxBg,
       dyBg,
       dxChar,
@@ -693,5 +956,24 @@ export class StageRenderer {
       dyTbl,
       showSpeedlines,
     )
+
+    // Stage-contained trap trigger action FX (flying snatched chip / blackout smoke / iron chains) + cut-in banner
+    if (this.trapSeq) {
+      const tp = this.trapSeq.tick / this.trapSeq.duration
+      const [sx, sy] = this.getWagerSlotPos(
+        gameState.config.codeLength,
+        this.trapSeq.event.slotIndex,
+        dxTbl,
+        dyTbl,
+      )
+      drawTrapActionFx(this.ctx, this.trapSeq.event, tp, animTick, dxTbl, dyTbl, sx, sy)
+      drawStageCutInBanner(
+        this.ctx,
+        this.trapSeq.event,
+        tp,
+        pal.theme.border,
+        pal.theme.dangerBorder,
+      )
+    }
   }
 }

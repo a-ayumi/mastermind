@@ -49,6 +49,7 @@ export type { StorageLike } from './storage.ts'
 export {
   TRAP_CATALOG,
   TRAP_TYPES,
+  buildTrapHints,
   canApplyColorLock,
   generateCpuTraps,
   resolveTrapsForGuess,
@@ -58,6 +59,8 @@ export type {
   FeedbackVisibility,
   TrapCard,
   TrapDefinition,
+  TrapHint,
+  TrapHintKind,
   TrapResolutionResult,
   TrapType,
   TriggeredTrapEvent,

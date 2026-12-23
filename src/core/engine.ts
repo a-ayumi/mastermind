@@ -17,6 +17,7 @@ import {
 } from './storage.ts'
 import type { StorageLike } from './storage.ts'
 import {
+  buildTrapHints,
   generateCpuTraps,
   resolveTrapsForGuess,
   validateTrapPlacement,
@@ -250,6 +251,9 @@ export class MastermindEngine {
         this.role === 'maker' && this.phase === 'setup'
           ? this.setupTraps.length
           : this.traps.filter((t) => !t.triggered).length,
+      trapHints: buildTrapHints(
+        this.role === 'maker' && this.phase === 'setup' ? this.setupTraps : this.traps,
+      ),
       visibleTraps: visibleTraps.map((t) => ({ ...t })),
       lastTriggeredTraps: [...this.lastTriggeredTraps],
       setupSecret: [...this.setupSecret],

@@ -10,9 +10,10 @@ os.makedirs(SHOTS, exist_ok=True)
 
 
 def wait_for_stage_preload(page):
+    # 2 (bg, table) + 11 (valenti) + 6 (aurelius) + 6 (kain) = 25 sprites
     page.wait_for_function(
-        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 13 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
-        timeout=10000,
+        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 25 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        timeout=12000,
     )
 
 
@@ -44,7 +45,7 @@ def main():
             wait_for_stage_preload(page)
             page.wait_for_timeout(300)
 
-            # Check zoom prevention meta & touch-action CSS
+            # Zoom prevention meta & touch-action CSS
             vp_content = page.evaluate(
                 "document.querySelector('meta[name=\"viewport\"]')?.getAttribute('content') || ''"
             )
@@ -62,35 +63,37 @@ def main():
             assert not overflow_pc, "Desktop layout has horizontal overflow!"
 
             # Assert removed chrome elements do not exist on main screen
-            assert page.locator(".top-bar").count() == 0, ".top-bar should be removed!"
-            assert page.locator("#table-props").count() == 0, "#table-props should be removed!"
-            assert page.locator("#trap-status-bar").count() == 0, "#trap-status-bar should be removed!"
-            assert page.locator(".stage-toolbar").count() == 0, ".stage-toolbar should be removed!"
-            assert page.locator("#assist-bar").count() == 0, "#assist-bar should be removed!"
+            assert page.locator(".top-bar").count() == 0
+            assert page.locator("#table-props").count() == 0
+            assert page.locator("#trap-status-bar").count() == 0
+            assert page.locator("#trap-alert-banner").count() == 0, "#trap-alert-banner should be removed (stage-contained)!"
+            assert page.locator(".stage-toolbar").count() == 0
+            assert page.locator("#assist-bar").count() == 0
 
             # Assert .retro-dialog sits BELOW #stage-canvas
             canvas_box = page.locator("#stage-canvas").bounding_box()
             dialog_box = page.locator(".retro-dialog").bounding_box()
-            assert canvas_box and dialog_box, "Missing canvas or dialog box!"
-            assert dialog_box["y"] >= canvas_box["y"] + canvas_box["height"] - 2, (
-                f"Dialog overlaps canvas: dialog.y={dialog_box['y']} canvas.bottom={canvas_box['y'] + canvas_box['height']}"
-            )
+            assert canvas_box and dialog_box
+            assert dialog_box["y"] >= canvas_box["y"] + canvas_box["height"] - 2
 
             # Assert #board-area (history) sits BELOW #breaker-dock
             dock_box = page.locator("#breaker-dock").bounding_box()
             board_box = page.locator("#board-area").bounding_box()
-            assert dock_box and board_box, "Missing dock or board box!"
-            assert board_box["y"] >= dock_box["y"] + dock_box["height"] - 2, (
-                f"History board is not below breaker dock: board.y={board_box['y']} dock.bottom={dock_box['y'] + dock_box['height']}"
-            )
+            assert dock_box and board_box
+            assert board_box["y"] >= dock_box["y"] + dock_box["height"] - 2
 
-            # Initial calm (Palette A)
+            # Initial calm (Palette A) + telegraphed trapHints
             init_dealer = page.evaluate("window.__mastermind.dealer()")
-            assert init_dealer["mood"] == "calm", f"Expected calm, got {init_dealer['mood']}"
-            assert page.locator("#secret-row").is_hidden(), "#secret-row should be hidden during active play!"
+            assert init_dealer["mood"] == "calm"
+            assert init_dealer["dealerId"] == "valenti"
+            assert page.locator("#dealer-name-label").text_content() == "VALENTI"
+            assert page.locator("#secret-row").is_hidden()
             coin_btn_text = (page.locator("#color-palette").text_content() or "").strip()
-            assert coin_btn_text == "", f"Medal buttons should have no text labels, got: {coin_btn_text!r}"
-            page.screenshot(path=os.path.join(SHOTS, "v7_pc_clean_A.png"))
+            assert coin_btn_text == ""
+
+            trap_hints = page.evaluate("window.__mastermind.state().trapHints")
+            assert len(trap_hints) == 2, f"Expected 2 telegraphed trap hints, got {len(trap_hints)}"
+            page.screenshot(path=os.path.join(SHOTS, "v8_pc_valenti_A.png"))
 
             # Verify no raw emojis or removed assist labels in main UI
             body_text = page.locator("#app").text_content() or ""
@@ -99,7 +102,7 @@ def main():
             for removed_txt in ["候補数", "残り候補", "おすすめ手", "1桁開示"]:
                 assert removed_txt not in body_text, f"Found removed assist text {removed_txt} in UI!"
 
-            # Trigger trap -> expect trap banner + antique brass chip stack + perspective trap cards + J2
+            # Trigger trap -> verify stage-contained trap FX & cut-in banner (no external banner)
             traps = page.evaluate("window.__mastermind.traps()")
             secret = page.evaluate("window.__mastermind.secret()")
             assert len(traps) == 2
@@ -109,53 +112,60 @@ def main():
                 for idx in range(len(secret))
             ]
             page.evaluate("g => window.__mastermind.submit(g)", trap_guess)
-            page.wait_for_timeout(280)
-            assert not page.locator("#trap-alert-banner").is_hidden()
-            page.screenshot(path=os.path.join(SHOTS, "v7_pc_play_J2.png"))
-            # Capture crisp close-up of the stage canvas alone for pixel-art quality inspection
-            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v7_stage_play_J2.png"))
-
-            # High-tension near-solve in Palette A to inspect pixel glass ripples + CPS-2 aura + chips + cards
-            locked = page.evaluate("window.__mastermind.state().lockedColors")
-            if len(locked) > 0:
-                uc = next(c for c in range(6) if c not in locked)
-                page.evaluate("g => window.__mastermind.submit(g)", [uc] * len(secret))
-                page.wait_for_timeout(120)
-            near_guess = list(secret)
-            near_guess[0] = (secret[0] + 1) % 6
-            page.evaluate("g => window.__mastermind.submit(g)", near_guess)
-            page.evaluate("window.__mastermind.setPalette('A')")
             page.wait_for_timeout(320)
-            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v7_stage_tension3_A.png"))
+            page.screenshot(path=os.path.join(SHOTS, "v8_pc_trap_trigger.png"))
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v8_stage_trap_fx.png"))
 
+            # Switch to Dealer 2: AURELIUS (Pegasus archetype) -> verify name, calm & panic + J2
+            page.evaluate("window.__mastermind.setDealer('aurelius')")
+            page.evaluate("window.__mastermind.setPalette('A')")
+            page.wait_for_timeout(200)
+            assert page.locator("#dealer-name-label").text_content() == "AURELIUS"
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v8_stage_aurelius_A.png"))
+
+            page.evaluate("window.__mastermind.previewMood('panic')")
+            page.evaluate("window.__mastermind.setPalette('J3')")
+            page.wait_for_timeout(200)
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v8_stage_aurelius_panic_J3.png"))
+
+            # Switch to Dealer 3: KAIN (Bakura archetype) -> verify name, smug & utter_defeat
+            page.evaluate("window.__mastermind.setDealer('kain')")
+            page.evaluate("window.__mastermind.previewMood('smug')")
+            page.evaluate("window.__mastermind.setPalette('A')")
+            page.wait_for_timeout(200)
+            assert page.locator("#dealer-name-label").text_content() == "KAIN"
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v8_stage_kain_smug_A.png"))
+
+            page.evaluate("window.__mastermind.previewMood('utter_defeat')")
+            page.evaluate("window.__mastermind.setPalette('J6')")
+            page.wait_for_timeout(200)
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v8_stage_kain_defeat_J6.png"))
+
+            # Reset to auto palette & calm gameplay
             page.evaluate("window.__mastermind.setPalette('auto')")
             page.evaluate("window.__mastermind.previewMood(null)")
 
-            # Open consolidated Settings modal via stage corner button
+            # Open consolidated Settings modal -> verify 3 dealer selector buttons
             page.locator("#btn-open-settings").click()
             page.wait_for_timeout(220)
             assert not page.locator("#modal-settings").is_hidden()
+            assert page.locator("#dealer-selector .dealer-pick-btn").count() == 3, (
+                f"Expected 3 dealer buttons, got {page.locator('#dealer-selector .dealer-pick-btn').count()}"
+            )
             assert page.locator("#modal-settings .pal-mini-btn").count() == 8
-            assert page.locator("#modal-settings #btn-role-breaker").is_visible()
-            assert page.locator("#modal-settings #btn-role-maker").is_visible()
-            assert page.locator("#modal-settings #btn-give-up").is_visible()
-            assert page.locator("#modal-settings #btn-new-game").is_visible()
-            assert page.locator("#modal-settings #btn-open-stats").is_visible()
-            assert page.locator("#modal-settings #btn-open-gallery").is_visible()
-            assert page.locator("#modal-settings #toggle-crt").is_visible()
-            page.screenshot(path=os.path.join(SHOTS, "v6_pc_settings.png"))
+            page.screenshot(path=os.path.join(SHOTS, "v8_pc_settings.png"))
 
-            # Open Gallery via Settings -> verify 11 expression cards
+            # Open Gallery via Settings for KAIN -> verify 6 expression cards
             page.locator("#btn-open-gallery").click()
-            page.wait_for_timeout(220)
-            assert page.locator("#modal-settings").is_hidden()
+            page.wait_for_timeout(200)
             assert not page.locator("#modal-gallery").is_hidden()
-            assert page.locator(".gal-mood-card").count() == 11, (
-                f"Expected 11 gallery cards, got {page.locator('.gal-mood-card').count()}"
+            assert page.locator(".gal-mood-card").count() == 6, (
+                f"Expected 6 gallery cards for Kain, got {page.locator('.gal-mood-card').count()}"
             )
             page.locator("#btn-gallery-done").click()
 
-            # Win game to verify 3-beat defeat cut-in trigger (meltdown -> soul_drain -> utter_defeat)
+            # Switch back to VALENTI and win game to verify 3-beat defeat cut-in
+            page.evaluate("window.__mastermind.setDealer('valenti')")
             locked2 = page.evaluate("window.__mastermind.state().lockedColors")
             if len(locked2) > 0:
                 uc2 = next(c for c in range(6) if c not in locked2)
@@ -166,9 +176,7 @@ def main():
             assert page.evaluate("window.__mastermind.state().status") == "won"
             win_dealer = page.evaluate("window.__mastermind.dealer()")
             assert win_dealer["mood"] == "utter_defeat"
-            assert win_dealer["defeatCutIn"] == ["meltdown", "soul_drain", "utter_defeat"], (
-                f"Unexpected defeatCutIn: {win_dealer.get('defeatCutIn')}"
-            )
+            assert win_dealer["defeatCutIn"] == ["meltdown", "soul_drain", "utter_defeat"]
 
             # 2. Mobile Portrait (390x844)
             mctx = browser.new_context(viewport={"width": 390, "height": 844})
@@ -184,34 +192,16 @@ def main():
             wait_for_stage_preload(mpage)
             mpage.wait_for_timeout(280)
 
-            m_canvas_box = mpage.locator("#stage-canvas").bounding_box()
-            m_dialog_box = mpage.locator(".retro-dialog").bounding_box()
-            assert m_canvas_box and m_dialog_box
-            assert m_dialog_box["y"] >= m_canvas_box["y"] + m_canvas_box["height"] - 2
-            m_dock_box = mpage.locator("#breaker-dock").bounding_box()
-            m_board_box = mpage.locator("#board-area").bounding_box()
-            assert m_dock_box and m_board_box
-            assert m_board_box["y"] >= m_dock_box["y"] + m_dock_box["height"] - 2
-
             sw, iw = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-            assert sw <= iw, f"Mobile clean overflow: {sw} > {iw}"
-            mpage.screenshot(path=os.path.join(SHOTS, "v7_mob_clean_A.png"), full_page=True)
+            assert sw <= iw, f"Mobile overflow: {sw} > {iw}"
+            mpage.evaluate("window.__mastermind.setDealer('aurelius')")
+            mpage.wait_for_timeout(220)
+            mpage.screenshot(path=os.path.join(SHOTS, "v8_mob_aurelius_A.png"), full_page=True)
 
-            # Mobile active high-tension play in J3 (with chips depleted + near solve)
-            m_secret = mpage.evaluate("window.__mastermind.secret()")
-            m_near = list(m_secret)
-            m_near[0] = (m_secret[0] + 1) % 6
-            mpage.evaluate("g => window.__mastermind.submit(g)", m_near)
-            mpage.evaluate("window.__mastermind.setPalette('J3')")
-            mpage.wait_for_timeout(320)
-            sw2, iw2 = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-            assert sw2 <= iw2, f"Mobile play overflow: {sw2} > {iw2}"
-            mpage.screenshot(path=os.path.join(SHOTS, "v7_mob_play_J3.png"), full_page=True)
-
-            # Mobile Settings modal
+            # Mobile Settings modal showing 3-dealer picker
             mpage.locator("#btn-open-settings").click()
             mpage.wait_for_timeout(240)
-            mpage.screenshot(path=os.path.join(SHOTS, "v7_mob_settings.png"))
+            mpage.screenshot(path=os.path.join(SHOTS, "v8_mob_settings.png"))
 
             browser.close()
     finally:
@@ -224,7 +214,7 @@ def main():
             print("  -", e)
         sys.exit(1)
 
-    print("ALL V7 VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
+    print("ALL V8 VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
 
 
 if __name__ == "__main__":

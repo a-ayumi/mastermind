@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CandidateTracker,
   PRESETS,
+  buildTrapHints,
   encodeCode,
   evaluateGuess,
   normalizeConfig,
@@ -45,7 +46,7 @@ describe('validateTrapPlacement', () => {
       { id: 't2', type: 'lock_color', slotIndex: 1, colorId: 5, triggered: false, triggeredTurn: null },
     ]
     expect(
-      validateTrapPlacement(secret, twoTraps, { type: 'blur_total', slotIndex: 2, colorId: 0 }, config)
+      validateTrapPlacement(secret, twoTraps, { type: 'blackout', slotIndex: 2, colorId: 0 }, config)
         .valid,
     ).toBe(false)
 
@@ -104,24 +105,16 @@ describe('resolveTrapsForGuess & CandidateTracker visibility', () => {
     expect(Array.from(candidates!).includes(encodeCode(secret, 6))).toBe(true)
   })
 
-  it('handles blur_total visibility strictly by (hits + blows)', () => {
+  it('generates alternating slot/color partial trap hints without leaking both', () => {
     const traps: TrapCard[] = [
-      { id: 't1', type: 'blur_total', slotIndex: 0, colorId: 5, triggered: false, triggeredTurn: null },
+      { id: 't1', type: 'extra_cost', slotIndex: 1, colorId: 4, triggered: false, triggeredTurn: null, hintKind: 'slot' },
+      { id: 't2', type: 'lock_color', slotIndex: 3, colorId: 5, triggered: true, triggeredTurn: 2, hintKind: 'color' },
     ]
-    const guess = [5, 2, 1, 4] // secret=[0,1,2,3] -> 0H 2B (total 2)
-    const fb = evaluateGuess(secret, guess)
-    const res = resolveTrapsForGuess(traps, guess, 1, config)
-    expect(res.feedbackVisibility).toBe('blur_total')
-
-    const tracker = new CandidateTracker(config)
-    const stats = tracker.applyGuess(guess, fb, {
-      visibility: res.feedbackVisibility,
-      excludedCells: res.excludedCells,
-    })
-    const candidates = tracker.getCandidates()!
-    expect(stats.remaining).toBeGreaterThan(0)
-    expect(stats.remaining).toBeLessThan(1296)
-    expect(Array.from(candidates).includes(encodeCode(secret, 6))).toBe(true)
+    const hints = buildTrapHints(traps)
+    expect(hints).toEqual([
+      { trapId: 't1', kind: 'slot', value: 1, triggered: false, type: 'extra_cost' },
+      { trapId: 't2', kind: 'color', value: 5, triggered: true, type: 'lock_color' },
+    ])
   })
 
   it('stacks multiple simultaneous traps cleanly (extra_cost + blackout + lock_color)', () => {

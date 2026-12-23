@@ -1,3 +1,6 @@
+import type { TrapHint, TriggeredTrapEvent } from '../core/index.ts'
+import { getPaletteColor } from './palette.ts'
+
 /**
  * High-craft 1px pixel-art tabletop props & animated FX matching table_clean.png.
  * All sprites are rasterized strictly on integer pixel grids (zero anti-aliased vector strokes)
@@ -417,44 +420,300 @@ function getTrapCardSprite(armed: boolean, shimmerStep: number): HTMLCanvasEleme
 
 /**
  * Draws armed & spent perspective-tilted tarot/trap cards on the front-right-center marble.
+ * Armed cards display their partial telegraphed hint (slot number OR color gem) right on the wax seal,
+ * and springing traps pop up with a crisp 1px pixel starburst!
  */
 export function drawPixelTrapCards(
   ctx: CanvasRenderingContext2D,
-  totalTraps: number,
-  armedTrapCount: number,
+  trapHints: readonly TrapHint[],
   tick: number,
   dx: number,
   dy: number,
+  springing?: { readonly trapId: string; readonly progress: number } | null,
 ): void {
-  if (totalTraps <= 0) return
-  const total = Math.min(4, totalTraps)
-  const armed = Math.max(0, Math.min(total, armedTrapCount))
-  const spacing = total >= 4 ? 22 : 25
+  if (trapHints.length === 0) return
+  const total = Math.min(4, trapHints.length)
+  const spacing = total >= 4 ? 22 : 26
   const startX = 286 - ((total - 1) * spacing) / 2 + dx
   const baseY = 307 + dy
 
   for (let i = 0; i < total; i++) {
-    const isArmed = i < armed
+    const hint = trapHints[i]!
+    const isSpring = springing !== null && springing !== undefined && springing.trapId === hint.trapId
+    const sp = isSpring ? springing.progress : 0
+    const isArmed = !hint.triggered || (isSpring && sp < 0.25)
+
     const cx = Math.round(startX + i * spacing)
-    const cy = Math.round(baseY + (i % 2 === 0 ? 0 : 2))
+    const liftY = isSpring ? Math.round(-Math.sin(Math.min(1, sp * 1.4) * Math.PI) * 16) : 0
+    const cy = Math.round(baseY + (i % 2 === 0 ? 0 : 2) + liftY)
 
     // Periodic metallic shimmer sweep across sealed cards
-    const phase = (tick + i * 7) % 28
+    const phase = (tick + i * 7) % 36
     const shimmer = isArmed && phase < 7 ? phase : -1
     const sprite = getTrapCardSprite(isArmed, shimmer)
     ctx.drawImage(sprite, cx - 17, cy - 11)
 
+    // Telegraphed partial hint stamped cleanly on armed card's center seal
+    if (isArmed) {
+      if (hint.kind === 'slot') {
+        // Tiny dark-backed gold slot digit right on the card
+        ctx.fillStyle = '#241012'
+        ctx.fillRect(cx - 3, cy - 4, 7, 8)
+        drawShadedNumerals(ctx, hint.value + 1, cx, cy - 3, '#ffe47a', '#ffffff', '#12080a')
+      } else {
+        // Glowing color-matched enamel gem inlaid in the seal
+        const pc = getPaletteColor(hint.value)
+        ctx.fillStyle = '#1c0d10'
+        ctx.fillRect(cx - 4, cy - 3, 8, 6)
+        ctx.fillStyle = pc.bg
+        ctx.fillRect(cx - 3, cy - 2, 6, 4)
+        ctx.fillStyle = pc.hi
+        ctx.fillRect(cx - 2, cy - 2, 3, 1)
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(cx - 2, cy - 1, 1, 1)
+      }
+    }
+
+    // Crisp 1px pixel starburst flash while springing!
+    if (isSpring && sp < 0.55) {
+      const r = 8 + Math.round(sp * 28)
+      const rays = 8
+      for (let k = 0; k < rays; k++) {
+        const ang = (k / rays) * Math.PI * 2 + sp * 1.2
+        const rx = Math.round(cx + Math.cos(ang) * r)
+        const ry = Math.round(cy + Math.sin(ang) * (r * 0.65))
+        ctx.fillStyle = k % 2 === 0 ? '#fff4bd' : '#ff4d63'
+        ctx.fillRect(rx - 1, ry - 1, 2, 2)
+      }
+    }
+
     // Delicate 1px curling ash/smoke wisp rising off spent (triggered) trap cards
     if (!isArmed) {
       for (let s = 0; s < 3; s++) {
-        const p = ((tick + i * 5 + s * 4) % 12) / 12
-        const sx = Math.round(cx + Math.sin(tick * 0.3 + s + i) * 2.2)
-        const sy = Math.round(cy - 4 - p * 11)
+        const p = ((tick + i * 5 + s * 4) % 16) / 16
+        const sx = Math.round(cx + Math.sin(tick * 0.25 + s + i) * 2.2)
+        const sy = Math.round(cy - 4 - p * 12)
         ctx.fillStyle = `rgba(110, 96, 86, ${((1 - p) * 0.55).toFixed(2)})`
         ctx.fillRect(sx, sy, 1, 1)
       }
     }
   }
+}
+
+/**
+ * Draws stage-contained trap effect animations directly on the tabletop:
+ * - extra_cost: snatched antique gold chip flying in a high arc to Valenti + "-1" float
+ * - blackout: billowing 1px dark pixel smoke veil over the Hit/Blow feedback pins + "? ?"
+ * - lock_color: crisp 1px iron chains & brass padlock snapping onto the locked medallion
+ */
+export function drawTrapActionFx(
+  ctx: CanvasRenderingContext2D,
+  event: TriggeredTrapEvent,
+  progress: number,
+  tick: number,
+  dxTbl: number,
+  dyTbl: number,
+  slotCenterX: number,
+  slotCenterY: number,
+): void {
+  const p = Math.max(0, Math.min(1, progress))
+
+  if (event.type === 'extra_cost') {
+    // Parabolic snatched chip arc from remaining chip stack (186, 304) up to Valenti (240, 152)
+    if (p < 0.78) {
+      const u = p / 0.78
+      const startX = 186 + dxTbl
+      const startY = 300 + dyTbl
+      const endX = 240 + dxTbl * 0.3
+      const endY = 152 + dyTbl * 0.3
+      const cx = Math.round(startX + (endX - startX) * u)
+      const cy = Math.round(startY + (endY - startY) * u - Math.sin(u * Math.PI) * 58)
+      const chip = getChipSprite(true, tick % 6)
+      ctx.drawImage(chip, cx - 10, cy - 6)
+
+      // Trailing 1px gold sparkle trail
+      for (let t = 1; t <= 4; t++) {
+        const tu = Math.max(0, u - t * 0.055)
+        const tx = Math.round(startX + (endX - startX) * tu)
+        const ty = Math.round(startY + (endY - startY) * tu - Math.sin(tu * Math.PI) * 58)
+        ctx.fillStyle = t % 2 === 0 ? '#fff4bd' : '#ff5e6c'
+        ctx.fillRect(tx, ty, 2, 2)
+      }
+    }
+    // Floating crisp "-1" pixel badge rising from the chip stack
+    const fy = Math.round(286 + dyTbl - p * 26)
+    const fx = Math.round(186 + dxTbl)
+    ctx.fillStyle = '#18080c'
+    ctx.fillRect(fx - 9, fy - 1, 18, 10)
+    ctx.fillStyle = '#ff6b72'
+    ctx.fillRect(fx - 7, fy + 3, 4, 2)
+    drawShadedNumerals(ctx, 1, fx + 3, fy + 1, '#ff7a82', '#fff0e6', '#18080c')
+  } else if (event.type === 'blackout') {
+    // Billowing 1px pixel smoke veil swirling over the center Hit/Blow feedback pins
+    const pinX = 232 + dxTbl
+    const pinY = 271 + dyTbl
+    const alpha = p < 0.8 ? 1 : (1 - p) / 0.2
+    ctx.globalAlpha = alpha
+    const puffs = [
+      { ox: -16, oy: -2, r: 9, ph: 0 },
+      { ox: -6, oy: -5, r: 11, ph: 1.2 },
+      { ox: 6, oy: -4, r: 11, ph: 2.4 },
+      { ox: 16, oy: -1, r: 9, ph: 3.6 },
+      { ox: 0, oy: 2, r: 10, ph: 0.8 },
+    ]
+    for (const pf of puffs) {
+      const px0 = Math.round(pinX + pf.ox + Math.sin(tick * 0.35 + pf.ph) * 2)
+      const py0 = Math.round(pinY + pf.oy + Math.cos(tick * 0.3 + pf.ph) * 1.5)
+      const rad = Math.round(pf.r * Math.min(1, p * 4))
+      for (let y = -rad; y <= rad; y++) {
+        const span = Math.round(rad * Math.sqrt(Math.max(0, 1 - (y * y) / Math.max(1, rad * rad))))
+        for (let x = -span; x <= span; x++) {
+          const edge = Math.abs(x) >= span - 1 || Math.abs(y) >= rad - 1
+          if (edge && ((x + y + tick) & 1) === 1) continue
+          ctx.fillStyle = edge ? '#0b0712' : y < 0 ? '#3a2c4d' : '#1f172b'
+          ctx.fillRect(px0 + x, py0 + y, 1, 1)
+        }
+      }
+    }
+    // Crisp blinking "? ?" pixel glyphs centered inside the smoke veil
+    if (p > 0.12 && (tick % 6 < 4)) {
+      const drawQ = (qx: number, qy: number): void => {
+        const q = ['111', '001', '011', '000', '010']
+        ctx.fillStyle = '#09060d'
+        ctx.fillRect(qx - 1, qy - 1, 5, 7)
+        ctx.fillStyle = '#ff6b82'
+        for (let r = 0; r < 5; r++) {
+          for (let c = 0; c < 3; c++) {
+            if (q[r]![c] === '1') ctx.fillRect(qx + c, qy + r, 1, 1)
+          }
+        }
+      }
+      drawQ(pinX - 7, pinY - 3)
+      drawQ(pinX + 4, pinY - 3)
+    }
+    ctx.globalAlpha = 1
+  } else if (event.type === 'lock_color') {
+    // Iron chain links & miniature padlock slamming onto the triggered slot medallion
+    const snap = Math.min(1, p * 4.5)
+    const cx = Math.round(slotCenterX)
+    const cy = Math.round(slotCenterY)
+    const reach = Math.round(13 * snap)
+    for (let d = -reach; d <= reach; d += 2) {
+      const linkCol = (d & 2) === 0 ? '#dce6f2' : '#7b8a9e'
+      // Diagonal X iron chains
+      ctx.fillStyle = '#0d0914'
+      ctx.fillRect(cx + d - 1, cy + Math.round(d * 0.5) - 1, 3, 3)
+      ctx.fillRect(cx + d - 1, cy - Math.round(d * 0.5) - 1, 3, 3)
+      ctx.fillStyle = linkCol
+      ctx.fillRect(cx + d, cy + Math.round(d * 0.5), 1, 1)
+      ctx.fillRect(cx + d, cy - Math.round(d * 0.5), 1, 1)
+    }
+    // Miniature brass padlock clamping shut at center
+    const lockY = Math.round(cy - 6 - (1 - snap) * 14)
+    ctx.fillStyle = '#09060d'
+    ctx.fillRect(cx - 4, lockY - 4, 8, 5)
+    ctx.fillStyle = '#dce6f2'
+    ctx.fillRect(cx - 3, lockY - 3, 6, 3)
+    ctx.fillStyle = '#09060d'
+    ctx.fillRect(cx - 2, lockY - 2, 4, 2)
+    ctx.fillStyle = '#09060d'
+    ctx.fillRect(cx - 5, lockY, 10, 8)
+    ctx.fillStyle = '#e0ad34'
+    ctx.fillRect(cx - 4, lockY + 1, 8, 6)
+    ctx.fillStyle = '#fff4b8'
+    ctx.fillRect(cx - 4, lockY + 1, 8, 1)
+    ctx.fillStyle = '#1a0e06'
+    ctx.fillRect(cx - 1, lockY + 3, 2, 3)
+    // Clash spark on slam
+    if (p > 0.15 && p < 0.42) {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(cx - 8, lockY, 3, 1)
+      ctx.fillRect(cx + 6, lockY, 3, 1)
+      ctx.fillRect(cx, lockY - 7, 1, 3)
+    }
+  }
+}
+
+/**
+ * Draws a crisp 1px pixel-art landing spark ring when a player places a medallion on the table.
+ */
+export function drawCoinLandingFx(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  progress: number,
+): void {
+  const p = Math.max(0, Math.min(1, progress))
+  const rx = 11 + p * 11
+  const ry = 5 + p * 5
+  const sparks = 6
+  ctx.globalAlpha = 1 - p
+  for (let i = 0; i < sparks; i++) {
+    const ang = (i / sparks) * Math.PI * 2 + 0.3
+    const sx = Math.round(cx + Math.cos(ang) * rx)
+    const sy = Math.round(cy + Math.sin(ang) * ry - Math.sin(p * Math.PI) * 4)
+    ctx.fillStyle = i % 2 === 0 ? '#fff5c2' : '#e8b84b'
+    ctx.fillRect(sx, sy, 2, 2)
+  }
+  ctx.globalAlpha = 1
+}
+
+/**
+ * Draws a crisp retro arcade cut-in banner inside the top-left/center of the 480x360 stage
+ * so trap triggers are 100% self-contained inside the picture (clear of the top-right 設定 button).
+ */
+export function drawStageCutInBanner(
+  ctx: CanvasRenderingContext2D,
+  event: TriggeredTrapEvent,
+  progress: number,
+  borderHex: string,
+  dangerHex: string,
+): void {
+  const p = Math.max(0, Math.min(1, progress))
+  // Slide in fast, hold steady, slide out
+  let slide = 1
+  if (p < 0.14) slide = p / 0.14
+  else if (p > 0.84) slide = (1 - p) / 0.16
+
+  const bw = 278
+  const bh = 36
+  const bx = Math.round(-bw + (bw + 10) * slide)
+  const by = 8
+
+  // Sharp double-beveled retro arcade frame
+  ctx.fillStyle = 'rgba(7, 4, 12, 0.92)'
+  ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4)
+  ctx.fillStyle = dangerHex
+  ctx.fillRect(bx, by, bw, bh)
+  ctx.fillStyle = '#09060d'
+  ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4)
+  ctx.fillStyle = '#2d0c16'
+  ctx.fillRect(bx + 3, by + 3, bw - 6, bh - 6)
+  // Left gold accent bar
+  ctx.fillStyle = borderHex
+  ctx.fillRect(bx + 3, by + 3, 4, bh - 6)
+
+  const title =
+    event.type === 'extra_cost'
+      ? '罠発動！ チップ強奪（残-1）'
+      : event.type === 'blackout'
+        ? '罠発動！ 目隠し（判定隠蔽）'
+        : `罠発動！ 色縛り（色${event.colorId + 1}を次手封印）`
+  const sub = `※ ${event.slotIndex + 1}桁目に「${event.colorId + 1}」は無し確定！`
+
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+  ctx.font = '900 12px "Hiragino Sans", "Noto Sans JP", sans-serif'
+  ctx.fillStyle = '#09060d'
+  ctx.fillText(title, bx + 13, by + 6)
+  ctx.fillStyle = '#fff2c2'
+  ctx.fillText(title, bx + 12, by + 5)
+
+  ctx.font = '700 10px "Hiragino Sans", "Noto Sans JP", sans-serif'
+  ctx.fillStyle = '#ffb8c2'
+  ctx.fillText(sub, bx + 12, by + 21)
+  ctx.restore()
 }
 
 /**

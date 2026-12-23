@@ -26,32 +26,21 @@ export function createTrapIconSvg(type: TrapType, size = 14): SVGSVGElement {
   })
 
   if (type === 'extra_cost') {
-    // Pixel bomb crest
-    svg.appendChild(svgEl('rect', { x: 8, y: 1, width: 2, height: 2, fill: '#ffe47a' }))
-    svg.appendChild(svgEl('rect', { x: 10, y: 0, width: 2, height: 2, fill: '#ff5263' }))
-    svg.appendChild(svgEl('rect', { x: 7, y: 3, width: 2, height: 2, fill: '#d9a12b' }))
-    svg.appendChild(svgEl('rect', { x: 5, y: 4, width: 6, height: 2, fill: '#0b0812' }))
-    svg.appendChild(svgEl('rect', { x: 3, y: 6, width: 10, height: 7, fill: '#0b0812' }))
-    svg.appendChild(svgEl('rect', { x: 5, y: 13, width: 6, height: 2, fill: '#0b0812' }))
-    svg.appendChild(svgEl('rect', { x: 4, y: 6, width: 8, height: 7, fill: '#3f384f' }))
-    svg.appendChild(svgEl('rect', { x: 5, y: 7, width: 2, height: 2, fill: '#b8c4db' }))
-    svg.appendChild(svgEl('rect', { x: 9, y: 10, width: 2, height: 2, fill: '#ff4252' }))
+    // Gold chip snatch crest (-1 chip)
+    svg.appendChild(svgEl('rect', { x: 3, y: 4, width: 10, height: 8, fill: '#0b0812' }))
+    svg.appendChild(svgEl('rect', { x: 4, y: 5, width: 8, height: 6, fill: '#d6a236' }))
+    svg.appendChild(svgEl('rect', { x: 4, y: 5, width: 8, height: 1.5, fill: '#fff4b8' }))
+    svg.appendChild(svgEl('rect', { x: 6, y: 7, width: 4, height: 2, fill: '#8a5d17' }))
+    svg.appendChild(svgEl('line', { x1: 2, y1: 13, x2: 14, y2: 2, stroke: '#0b0812', 'stroke-width': 3 }))
+    svg.appendChild(svgEl('line', { x1: 2, y1: 13, x2: 14, y2: 2, stroke: '#ff4252', 'stroke-width': 1.5 }))
   } else if (type === 'blackout') {
-    // Crossed-out eye / jamming signal
+    // Crossed-out eye / blindfold
     svg.appendChild(svgEl('rect', { x: 2, y: 5, width: 12, height: 6, fill: '#0b0812' }))
     svg.appendChild(svgEl('rect', { x: 3, y: 6, width: 10, height: 4, fill: '#d8e3f5' }))
     svg.appendChild(svgEl('rect', { x: 6, y: 6, width: 4, height: 4, fill: '#6c2cb8' }))
     svg.appendChild(svgEl('rect', { x: 7, y: 7, width: 2, height: 2, fill: '#0b0812' }))
     svg.appendChild(svgEl('line', { x1: 2, y1: 13, x2: 14, y2: 3, stroke: '#0b0812', 'stroke-width': 3 }))
     svg.appendChild(svgEl('line', { x1: 2, y1: 13, x2: 14, y2: 3, stroke: '#ff3868', 'stroke-width': 1.6 }))
-  } else if (type === 'blur_total') {
-    // Stylized pixel smoke cloud
-    svg.appendChild(svgEl('rect', { x: 4, y: 4, width: 6, height: 5, fill: '#0b0812' }))
-    svg.appendChild(svgEl('rect', { x: 2, y: 7, width: 12, height: 5, fill: '#0b0812' }))
-    svg.appendChild(svgEl('rect', { x: 5, y: 5, width: 4, height: 4, fill: '#d6dce6' }))
-    svg.appendChild(svgEl('rect', { x: 3, y: 8, width: 10, height: 3, fill: '#a5b4cc' }))
-    svg.appendChild(svgEl('rect', { x: 4, y: 8, width: 6, height: 1, fill: '#f2f6fc' }))
-    svg.appendChild(svgEl('rect', { x: 6, y: 12, width: 5, height: 2, fill: '#7c8ba3' }))
   } else {
     // Brass & iron padlock crest (lock_color)
     svg.appendChild(svgEl('rect', { x: 5, y: 2, width: 6, height: 5, fill: 'none', stroke: '#0b0812', 'stroke-width': 2.5 }))

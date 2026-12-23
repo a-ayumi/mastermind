@@ -1,4 +1,4 @@
-import type { FeedbackVisibility, TrapCard, TriggeredTrapEvent } from './traps.ts'
+import type { FeedbackVisibility, TrapCard, TrapHint, TriggeredTrapEvent } from './traps.ts'
 
 export type ColorId = number
 export type Code = readonly ColorId[]
@@ -129,6 +129,7 @@ export interface GameState {
   readonly lockedColors: readonly ColorId[]
   readonly totalTraps: number
   readonly armedTrapCount: number
+  readonly trapHints: readonly TrapHint[]
   readonly visibleTraps: readonly TrapCard[]
   readonly lastTriggeredTraps: readonly TriggeredTrapEvent[]
   readonly setupSecret: readonly (ColorId | null)[]
