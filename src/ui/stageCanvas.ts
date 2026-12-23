@@ -13,6 +13,7 @@ import {
 } from './jojoPalettes.ts'
 import type { StagePaletteId } from './jojoPalettes.ts'
 import { drawTableMedallion } from './medallions.ts'
+import type { CoinFaceStyle } from './medallions.ts'
 import {
   drawCoinLandingFx,
   drawPixelChipStack,
@@ -37,6 +38,7 @@ export interface PreloadEntry {
 
 export interface StageSnapshot {
   readonly paletteId: StagePaletteId
+  readonly coinFaceStyle: CoinFaceStyle
   readonly reaction: DealerReaction
   readonly gameState: GameState
   readonly parallaxEnabled: boolean
@@ -702,8 +704,8 @@ export class StageRenderer {
   }
 
   /**
-   * Computes tappable 3D medallion bank positions on the right-front marble tabletop (4..10 colors).
-   * Large enough for comfortable thumb taps on mobile while keeping clear separation from trap cards.
+   * Computes tappable thick antique coin positions right in the DEAD CENTER of the marble table
+   * for effortless mobile thumb play (4..6 colors in 1 wide centered row, 7..10 colors in 2 centered rows).
    */
   private getMedallionBankLayout(
     state: GameState,
@@ -712,48 +714,68 @@ export class StageRenderer {
   ): BankMedallionSpot[] {
     const count = Math.max(4, Math.min(10, state.config.colorCount))
     const lockedSet = new Set<ColorId>(state.lockedColors)
+    const centerX = 256
+    const spots: BankMedallionSpot[] = []
+
+    if (count <= 6) {
+      const rx = count <= 4 ? 19.5 : 18.0
+      const ry = count <= 4 ? 10.6 : 9.8
+      const stepX = count <= 4 ? 50 : count === 5 ? 46 : 42.5
+      const startX = centerX - ((count - 1) * stepX) / 2
+      const baseY = 294
+      for (let i = 0; i < count; i++) {
+        const cx = startX + i * stepX + dx
+        // Gentle perspective arc following the round marble table
+        const rel = (i - (count - 1) / 2) / Math.max(1, (count - 1) / 2)
+        const cy = baseY - Math.round((1 - rel * rel) * 3) + dy
+        const isLocked = lockedSet.has(i)
+        const stackHeight = isLocked ? 1 : 2
+        const topY = cy - (stackHeight - 1) * 5.2
+        spots.push({ colorId: i, cx, cy, topY, rx, ry, stackHeight })
+      }
+      return spots
+    }
+
+    // 7..10 colors: 2 centered rows
     const backCount = Math.ceil(count / 2)
     const frontCount = count - backCount
     const cols = Math.max(backCount, frontCount)
+    const rx = cols >= 5 ? 15.2 : 16.8
+    const ry = cols >= 5 ? 8.4 : 9.2
+    const stepX = cols >= 5 ? 42 : 46
+    const backY = 278
+    const frontY = 307
 
-    const rx = cols >= 5 ? 11.8 : cols === 4 ? 13.4 : 15.2
-    const ry = cols >= 5 ? 6.8 : cols === 4 ? 7.6 : 8.6
-    const stepX = cols >= 5 ? 29.5 : cols === 4 ? 34.5 : 41.0
-    const startX = cols >= 5 ? 328 : cols === 4 ? 338 : 352
-    const backY = 272
-    const frontY = 304
-
-    const spots: BankMedallionSpot[] = []
     for (let i = 0; i < count; i++) {
       const isBack = i < backCount
       const colIdx = isBack ? i : i - backCount
       const rowCols = isBack ? backCount : frontCount
-      const rowOffset = ((cols - rowCols) * stepX) / 2
-      const cx = startX + rowOffset + colIdx * stepX + dx
-      const cy = (isBack ? backY : frontY) + colIdx * 1.1 + dy
+      const rowStartX = centerX - ((rowCols - 1) * stepX) / 2
+      const cx = rowStartX + colIdx * stepX + dx
+      const cy = (isBack ? backY : frontY) + dy
       const isLocked = lockedSet.has(i)
-      const stackHeight = isLocked ? 1 : 2 + (i % 2)
-      const topY = cy - (stackHeight - 1) * 3.5
+      const stackHeight = isLocked ? 1 : 2
+      const topY = cy - (stackHeight - 1) * 4.5
       spots.push({ colorId: i, cx, cy, topY, rx, ry, stackHeight })
     }
     return spots
   }
 
   /**
-   * Computes front-rim brass tabletop action buttons for Breaker mode.
+   * Computes centered front-rim brass tabletop action buttons for Breaker mode.
    */
   private getTableActionButtons(state: GameState): TableActionButtonRect[] {
     if (state.role !== 'breaker') return []
     const y = 333
-    const h = 21
+    const h = 22
     if (state.status !== 'playing') {
       return [
         {
           id: 'play_again',
           label: 'もう1回対戦',
-          x: 312,
+          x: 164,
           y,
-          w: 152,
+          w: 168,
           h,
           primary: true,
           readyGlow: true,
@@ -763,15 +785,15 @@ export class StageRenderer {
     const hasAnyInput = state.currentGuess.some((c) => c !== null)
     const isFull = state.currentGuess.every((c) => c !== null)
     return [
-      { id: 'backspace', label: '戻す', x: 148, y, w: 58, h, disabled: !hasAnyInput },
-      { id: 'clear', label: 'クリア', x: 211, y, w: 58, h, disabled: !hasAnyInput },
-      { id: 'copy', label: '前回', x: 274, y, w: 58, h, disabled: state.history.length === 0 },
+      { id: 'backspace', label: '戻す', x: 118, y, w: 60, h, disabled: !hasAnyInput },
+      { id: 'clear', label: 'クリア', x: 183, y, w: 60, h, disabled: !hasAnyInput },
+      { id: 'copy', label: '前回', x: 248, y, w: 60, h, disabled: state.history.length === 0 },
       {
         id: 'submit',
         label: '決 定',
-        x: 338,
+        x: 314,
         y,
-        w: 126,
+        w: 132,
         h,
         primary: true,
         disabled: !isFull,
@@ -781,11 +803,11 @@ export class StageRenderer {
   }
 
   /**
-   * Draws interactive stacked 3D medallions for EVERY active color (4..10 colors)
-   * on the right-front marble tabletop.
+   * Draws interactive stacked thick weathered antique coins centered on the marble tabletop.
    */
   private drawMedallionBank(
     state: GameState,
+    faceStyle: CoinFaceStyle,
     dx: number,
     dy: number,
   ): void {
@@ -818,17 +840,18 @@ export class StageRenderer {
 
       for (let h = 0; h < spot.stackHeight; h++) {
         const isTop = h === spot.stackHeight - 1
-        const lift = isTop ? (isPressed ? 1 : isHov ? -3 : 0) : 0
-        const my = spot.cy - h * 3.5 + lift
-        if (isDupBlocked && isTop) this.ctx.globalAlpha = 0.48
-        drawTableMedallion(this.ctx, cid, spot.cx, my, spot.rx, spot.ry, 3.6, {
+        const lift = isTop ? (isPressed ? 2 : isHov ? -3 : 0) : 0
+        const my = spot.cy - h * 5.2 + lift
+        if (isDupBlocked && isTop) this.ctx.globalAlpha = 0.45
+        drawTableMedallion(this.ctx, cid, spot.cx, my, spot.rx, spot.ry, 7.2, {
           locked: isTop && isLocked,
           highlight: isTop && isHov,
           numeral: isTop ? String(cid + 1) : '',
+          faceStyle,
         })
         if (isDupBlocked && isTop) this.ctx.globalAlpha = 1
 
-        // Telegraphed crimson/gold danger glint above color-hinted medallion stack
+        // Telegraphed crimson/gold danger glint above color-hinted antique coin
         if (isTop && hasColorTrapHint && !isLocked && (this.tick % 16 < 10)) {
           const gy = Math.round(my - spot.ry - 4)
           const gx = Math.round(spot.cx)
@@ -845,11 +868,11 @@ export class StageRenderer {
    * Computes center (x, y) for a given wager slot index on the marble table.
    */
   private getWagerSlotPos(len: number, idx: number, dx: number, dy: number): [number, number] {
-    const spacing = len >= 6 ? 25 : len === 5 ? 29 : 34
+    const spacing = len >= 6 ? 29 : len === 5 ? 34 : 40
     const totalW = (len - 1) * spacing
-    const centerX = 236
+    const centerX = 256
     const startX = centerX - totalW / 2
-    const baseY = 250
+    const baseY = 232
     const cx = startX + idx * spacing + dx
     const cy = baseY + (idx === 0 || idx === len - 1 ? -1 : 1) + dy
     return [cx, cy]
@@ -862,6 +885,7 @@ export class StageRenderer {
   private drawActiveWagerRow(
     state: GameState,
     paletteId: StagePaletteId,
+    faceStyle: CoinFaceStyle,
     dx: number,
     dy: number,
   ): void {
@@ -911,10 +935,10 @@ export class StageRenderer {
         .map((h) => h.value),
     )
 
-    const rx = len >= 6 ? 11.4 : len === 5 ? 12.6 : 14.0
-    const ry = len >= 6 ? 6.0 : len === 5 ? 6.6 : 7.4
-    const centerX = 236
-    const baseY = 250
+    const rx = len >= 6 ? 12.6 : len === 5 ? 14.0 : 15.8
+    const ry = len >= 6 ? 6.8 : len === 5 ? 7.6 : 8.5
+    const centerX = 256
+    const baseY = 232
 
     for (let i = 0; i < len; i++) {
       const cid = slots[i] ?? null
@@ -938,7 +962,7 @@ export class StageRenderer {
 
       // Telegraphed crimson/gold warning tick beneath slot-hinted position
       if (slotHintSet.has(i)) {
-        const wy = Math.round(baseCy + ry + 5)
+        const wy = Math.round(baseCy + ry + 7)
         const wx = Math.round(cx)
         this.ctx.fillStyle = '#09060d'
         this.ctx.fillRect(wx - 4, wy - 1, 9, 3)
@@ -947,14 +971,15 @@ export class StageRenderer {
       }
 
       if (cid === null) {
-        drawTableMedallion(this.ctx, 0, cx, cy, rx, ry, 2.2, {
+        drawTableMedallion(this.ctx, 0, cx, cy, rx, ry, 2.4, {
           empty: true,
           highlight: i === highlightIdx || isHovSlot,
           numeral: String(i + 1),
         })
       } else {
-        drawTableMedallion(this.ctx, cid, cx, cy, rx, ry, 4.4, {
+        drawTableMedallion(this.ctx, cid, cx, cy, rx, ry, 6.8, {
           highlight: i === highlightIdx || isHovSlot,
+          faceStyle,
         })
         if (dropProgress >= 0.3) {
           drawCoinLandingFx(this.ctx, cx, baseCy + 2, (dropProgress - 0.3) / 0.7)
@@ -987,7 +1012,7 @@ export class StageRenderer {
       const bw = 114
       const bh = 16
       const bx = Math.round(centerX + dx - bw / 2)
-      const by = Math.round(baseY + dy - 30)
+      const by = Math.round(baseY + dy - 31)
       this.ctx.fillStyle = '#09060d'
       this.ctx.fillRect(bx, by, bw, bh)
       this.ctx.fillStyle = state.status === 'won' ? '#f0c65a' : pal.theme.dangerBorder
@@ -1116,7 +1141,7 @@ export class StageRenderer {
 
   private draw(): void {
     if (!this.assetsReady || !this.snapshot) return
-    const { paletteId, reaction, gameState, parallaxEnabled, forcedMood } = this.snapshot
+    const { paletteId, coinFaceStyle, reaction, gameState, parallaxEnabled, forcedMood } = this.snapshot
     const activeMood: DealerMood = forcedMood ?? this.cutInMood ?? reaction.mood
     const pal = getStagePalette(paletteId)
     const animTick = Math.floor(this.tick / 2)
@@ -1214,17 +1239,14 @@ export class StageRenderer {
     // High-craft 1px pixel-art glass meniscus ripples & ice glints
     drawPixelGlassRipples(this.ctx, reaction.tension, animTick, dxTbl, dyTbl)
 
-    // Dynamic color-matched embossed medallions for ALL active colors
-    this.drawMedallionBank(gameState, dxTbl, dyTbl)
+    // Dynamic wager row centered on the marble table (back row, with coin landing bounce & sequential pins)
+    this.drawActiveWagerRow(gameState, paletteId, coinFaceStyle, dxTbl, dyTbl)
 
-    // Dynamic wager row centered on the marble table (with coin landing bounce & sequential pins)
-    this.drawActiveWagerRow(gameState, paletteId, dxTbl, dyTbl)
-
-    // High-craft 1px antique brass remaining chip stack & engraved tally plaque
+    // High-craft 1px antique brass remaining chip stack & engraved tally plaque (left of center)
     const remainingAttempts = Math.max(0, gameState.config.maxAttempts - gameState.attemptsUsed)
     drawPixelChipStack(this.ctx, remainingAttempts, animTick, dxTbl, dyTbl)
 
-    // High-craft 1px perspective-tilted tarot/trap cards with telegraphed partial hints & flip FX
+    // High-craft 1px perspective-tilted tarot/trap cards (right of center)
     const springing = this.trapSeq
       ? {
           trapId: this.trapSeq.event.trapId,
@@ -1232,6 +1254,9 @@ export class StageRenderer {
         }
       : null
     drawPixelTrapCards(this.ctx, gameState.trapHints, animTick, dxTbl, dyTbl, springing)
+
+    // Large centered thick weathered antique coin selection tray (front-center for mobile thumbs)
+    this.drawMedallionBank(gameState, coinFaceStyle, dxTbl, dyTbl)
 
     const showSpeedlines =
       activeMood === 'glare' ||

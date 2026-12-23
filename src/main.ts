@@ -25,7 +25,13 @@ import type {
   TrapType,
 } from './core/index.ts'
 import { getPaletteColor } from './ui/palette.ts'
-import { getCoinSpriteUrl } from './ui/medallions.ts'
+import {
+  COIN_FACE_LABELS,
+  COIN_FACE_STYLES,
+  getCoinSpriteUrl,
+  isValidCoinFaceStyle,
+} from './ui/medallions.ts'
+import type { CoinFaceStyle } from './ui/medallions.ts'
 import {
   STAGE_PALETTE_IDS,
   STAGE_PALETTES,
@@ -55,6 +61,7 @@ interface VisualPrefs {
   paletteMode: PaletteMode
   crt: boolean
   dealerId: DealerId
+  coinFaceStyle: CoinFaceStyle
 }
 
 const VALID_PALETTE_MODES: ReadonlySet<string> = new Set(['auto', ...STAGE_PALETTE_IDS])
@@ -62,7 +69,7 @@ const VALID_PALETTE_MODES: ReadonlySet<string> = new Set(['auto', ...STAGE_PALET
 function loadVisualPrefs(): VisualPrefs {
   try {
     const raw = window.localStorage.getItem(VISUAL_PREFS_KEY)
-    if (!raw) return { paletteMode: 'auto', crt: true, dealerId: 'valenti' }
+    if (!raw) return { paletteMode: 'auto', crt: true, dealerId: 'valenti', coinFaceStyle: 'soul' }
     const parsed = JSON.parse(raw) as Partial<VisualPrefs>
     const paletteMode =
       typeof parsed.paletteMode === 'string' && VALID_PALETTE_MODES.has(parsed.paletteMode)
@@ -70,9 +77,12 @@ function loadVisualPrefs(): VisualPrefs {
         : 'auto'
     const crt = typeof parsed.crt === 'boolean' ? parsed.crt : true
     const dealerId: DealerId = isValidDealerId(parsed.dealerId) ? parsed.dealerId : 'valenti'
-    return { paletteMode, crt, dealerId }
+    const coinFaceStyle: CoinFaceStyle = isValidCoinFaceStyle(parsed.coinFaceStyle)
+      ? parsed.coinFaceStyle
+      : 'soul'
+    return { paletteMode, crt, dealerId, coinFaceStyle }
   } catch {
-    return { paletteMode: 'auto', crt: true, dealerId: 'valenti' }
+    return { paletteMode: 'auto', crt: true, dealerId: 'valenti', coinFaceStyle: 'soul' }
   }
 }
 
@@ -108,11 +118,14 @@ function getEl<T extends HTMLElement>(id: string): T {
 
 function createCoinImage(
   kind: number | 'empty' | 'secret',
-  options?: { locked?: boolean; slotNumber?: number },
+  options?: { locked?: boolean; slotNumber?: number; faceStyle?: CoinFaceStyle },
 ): HTMLImageElement {
   const img = document.createElement('img')
   img.className = 'coin-img'
-  img.src = getCoinSpriteUrl(kind, options)
+  img.src = getCoinSpriteUrl(kind, {
+    ...options,
+    faceStyle: options?.faceStyle ?? visualPrefs.coinFaceStyle,
+  })
   img.alt = ''
   img.draggable = false
   return img
@@ -200,6 +213,7 @@ const dealerMoodTagEl = getEl<HTMLSpanElement>('dealer-mood-tag')
 const dealerRoleLabelEl = getEl<HTMLSpanElement>('dealer-role-label')
 const dealerSpeechEl = getEl<HTMLSpanElement>('dealer-speech')
 const dealerSelectorEl = getEl<HTMLDivElement>('dealer-selector')
+const coinStyleStripEl = getEl<HTMLDivElement>('coin-style-strip')
 const paletteStripEl = getEl<HTMLDivElement>('palette-strip')
 const toggleCrtEl = getEl<HTMLInputElement>('toggle-crt')
 
@@ -392,6 +406,36 @@ function renderDealerSelector(): void {
   dealerSelectorEl.replaceChildren(...btns)
 }
 
+function setCoinStyle(style: CoinFaceStyle): void {
+  if (!isValidCoinFaceStyle(style)) return
+  if (visualPrefs.coinFaceStyle === style) return
+  visualPrefs = { ...visualPrefs, coinFaceStyle: style }
+  saveVisualPrefs(visualPrefs)
+  render(engine.getState(), false)
+}
+
+function renderCoinStyleStrip(): void {
+  const btns = COIN_FACE_STYLES.map((style, idx) => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'coin-style-btn' + (visualPrefs.coinFaceStyle === style ? ' is-active' : '')
+    btn.dataset.coinStyle = style
+
+    const img = createCoinImage(idx % 6, { faceStyle: style })
+    img.className = 'coin-style-thumb'
+    btn.appendChild(img)
+
+    const label = document.createElement('span')
+    label.className = 'coin-style-label'
+    label.textContent = COIN_FACE_LABELS[style]
+    btn.appendChild(label)
+
+    btn.addEventListener('click', () => setCoinStyle(style))
+    return btn
+  })
+  coinStyleStripEl.replaceChildren(...btns)
+}
+
 function renderPaletteStrip(): void {
   const modes: PaletteMode[] = ['auto', ...STAGE_PALETTE_IDS]
   const btns = modes.map((mode) => {
@@ -438,11 +482,13 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
   dealerSpeechEl.textContent = `「${reaction.line}」`
 
   renderDealerSelector()
+  renderCoinStyleStrip()
   renderPaletteStrip()
 
   stageRenderer.update(
     {
       paletteId: effectivePalette,
+      coinFaceStyle: visualPrefs.coinFaceStyle,
       reaction,
       gameState: state,
       parallaxEnabled: true,
@@ -1549,6 +1595,8 @@ interface MastermindDebugApi {
   stageClick: (cx: number, cy: number) => boolean
   setDealer: (dealerId: DealerId) => DealerId
   getDealer: () => DealerId
+  setCoinStyle: (style: CoinFaceStyle) => CoinFaceStyle
+  getCoinStyle: () => CoinFaceStyle
   setPalette: (mode: PaletteMode) => StagePaletteId
   getPalette: () => { mode: PaletteMode; active: StagePaletteId }
   previewMood: (mood: DealerMood | null) => DealerReaction | null
@@ -1586,6 +1634,11 @@ window.__mastermind = {
     return visualPrefs.dealerId
   },
   getDealer: () => visualPrefs.dealerId,
+  setCoinStyle: (style) => {
+    setCoinStyle(style)
+    return visualPrefs.coinFaceStyle
+  },
+  getCoinStyle: () => visualPrefs.coinFaceStyle,
   setPalette: (mode) => {
     setPaletteMode(mode, true)
     return activePaletteId

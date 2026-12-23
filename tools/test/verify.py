@@ -173,15 +173,32 @@ def main():
             page.evaluate("window.__mastermind.setPalette('auto')")
             page.evaluate("window.__mastermind.previewMood(null)")
 
-            # Open consolidated Settings modal -> verify 3 dealer selector buttons
+            # Verify mobile 320x50 ad banner slot is present with fixed CLS-safe height
+            ad_box = page.locator("#ad-banner-slot").bounding_box()
+            assert ad_box and ad_box["height"] >= 50, f"Ad banner slot missing or too small: {ad_box}"
+
+            # Verify 4 antique coin face styles (soul / mark / pattern / number)
+            assert page.evaluate("window.__mastermind.getCoinStyle()") == "soul"
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v10_stage_coins_soul.png"))
+            page.evaluate("window.__mastermind.setCoinStyle('mark')")
+            page.wait_for_timeout(120)
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v10_stage_coins_mark.png"))
+            page.evaluate("window.__mastermind.setCoinStyle('pattern')")
+            page.wait_for_timeout(120)
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v10_stage_coins_pattern.png"))
+            page.evaluate("window.__mastermind.setCoinStyle('soul')")
+            page.wait_for_timeout(100)
+
+            # Open consolidated Settings modal -> verify 3 dealer buttons + 4 coin style buttons
             page.locator("#btn-open-settings").click()
             page.wait_for_timeout(220)
             assert not page.locator("#modal-settings").is_hidden()
-            assert page.locator("#dealer-selector .dealer-pick-btn").count() == 3, (
-                f"Expected 3 dealer buttons, got {page.locator('#dealer-selector .dealer-pick-btn').count()}"
+            assert page.locator("#dealer-selector .dealer-pick-btn").count() == 3
+            assert page.locator("#coin-style-strip .coin-style-btn").count() == 4, (
+                f"Expected 4 coin style buttons, got {page.locator('#coin-style-strip .coin-style-btn').count()}"
             )
             assert page.locator("#modal-settings .pal-mini-btn").count() == 8
-            page.screenshot(path=os.path.join(SHOTS, "v8_pc_settings.png"))
+            page.screenshot(path=os.path.join(SHOTS, "v10_settings.png"))
 
             # Open Gallery via Settings for KAIN -> verify 6 expression cards
             page.locator("#btn-open-gallery").click()

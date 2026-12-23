@@ -205,8 +205,8 @@ export function drawPixelChipStack(
 ): void {
   const safeRem = Math.max(0, Math.trunc(remaining))
   const isUrgent = safeRem <= 2
-  const baseY = 308 + dy
-  const centerX = 186 + dx
+  const baseY = 305 + dy
+  const centerX = 106 + dx
 
   const drawContactShadow = (sx: number, sy: number): void => {
     // Stepped 1px warm marble shadow ellipse (no smooth vector blur)
@@ -234,8 +234,8 @@ export function drawPixelChipStack(
   } else {
     const leftCount = Math.min(8, safeRem)
     const rightCount = Math.max(0, safeRem - 8)
-    const leftX = rightCount > 0 ? 175 + dx : centerX
-    const rightX = 197 + dx
+    const leftX = rightCount > 0 ? 96 + dx : centerX
+    const rightX = 117 + dx
 
     drawContactShadow(leftX, baseY)
     if (rightCount > 0) drawContactShadow(rightX, baseY)
@@ -433,9 +433,9 @@ export function drawPixelTrapCards(
 ): void {
   if (trapHints.length === 0) return
   const total = Math.min(4, trapHints.length)
-  const spacing = total >= 4 ? 22 : 26
-  const startX = 250 - ((total - 1) * spacing) / 2 + dx
-  const baseY = 301 + dy
+  const spacing = total >= 4 ? 19 : total === 3 ? 22 : 26
+  const startX = 424 - ((total - 1) * spacing) / 2 + dx
+  const baseY = 296 + dy
 
   for (let i = 0; i < total; i++) {
     const hint = trapHints[i]!
