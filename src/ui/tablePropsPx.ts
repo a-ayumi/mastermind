@@ -1079,3 +1079,122 @@ export function drawTableActionButtons(
   ctx.restore()
 }
 
+export type NpcMood = 'calm' | 'smug' | 'shock'
+
+const NPC_BUBBLE_PALETTE: Record<NpcMood, { bg: string; border: string; text: string }> = {
+  shock: { bg: '#2a0c16', border: '#ff5c77', text: '#ffeef2' },
+  smug: { bg: '#24190a', border: '#f2c65a', text: '#fff4cc' },
+  calm: { bg: '#12101c', border: '#c9b896', text: '#f6efe0' },
+}
+
+/**
+ * Draws a crisp retro pixel speech bubble above an indoor Cairo tavern NPC,
+ * clamped strictly inside the 480px stage and below the top-left trap cut-in banner (y >= 48).
+ */
+export function drawNpcSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  anchorX: number,
+  anchorY: number,
+  mood: NpcMood,
+): void {
+  const pal = NPC_BUBBLE_PALETTE[mood]
+  ctx.save()
+  ctx.font = 'bold 10px "DotGothic16", "Courier New", monospace'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+
+  const padX = 6
+  const h = 18
+  const tw = ctx.measureText(text).width
+  const w = Math.ceil(tw) + padX * 2
+  const bx = Math.max(6, Math.min(474 - w, Math.round(anchorX - w / 2)))
+  const by = Math.max(48, Math.round(anchorY - h - 5))
+  const tailX = Math.max(bx + 8, Math.min(bx + w - 8, Math.round(anchorX)))
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.65)'
+  ctx.fillRect(bx + 2, by + 2, w, h)
+  ctx.fillRect(tailX - 1, by + h + 2, 4, 4)
+
+  // Outer 1px black outline
+  ctx.fillStyle = '#07050b'
+  ctx.fillRect(bx, by, w, h)
+  ctx.fillRect(tailX - 3, by + h - 1, 6, 2)
+  ctx.fillRect(tailX - 2, by + h + 1, 4, 2)
+  ctx.fillRect(tailX - 1, by + h + 3, 2, 2)
+
+  // Inner colored border
+  ctx.fillStyle = pal.border
+  ctx.fillRect(bx + 1, by + 1, w - 2, h - 2)
+  ctx.fillRect(tailX - 2, by + h - 2, 4, 2)
+  ctx.fillRect(tailX - 1, by + h, 2, 2)
+
+  // Interior fill
+  ctx.fillStyle = pal.bg
+  ctx.fillRect(bx + 2, by + 2, w - 4, h - 4)
+  ctx.fillRect(tailX - 1, by + h - 3, 2, 3)
+
+  // Text with 1px dark shadow
+  ctx.fillStyle = '#07050b'
+  ctx.fillText(text, bx + padX + 1, by + 5)
+  ctx.fillStyle = pal.text
+  ctx.fillText(text, bx + padX, by + 4)
+
+  ctx.restore()
+}
+
+/**
+ * Draws animated 1px CPS-2 cold-sweat drop and yellow shock spikes beside an NPC head
+ * for shock reactions when no dedicated shock sprite sheet is available.
+ */
+export function drawNpcShockMarks(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  tick: number,
+): void {
+  ctx.save()
+
+  // 3 crisp yellow shock spikes radiating near the upper-left/top of head
+  const pulse = (tick % 6) < 3 ? 0 : 1
+  const spikes: ReadonlyArray<[number, number, number, number]> = [
+    [-12 - pulse, -6 - pulse, -5, -1],
+    [-4, -14 - pulse, -1, -6],
+    [7 + pulse, -12 - pulse, 3, -5],
+  ]
+  for (const [x1, y1, x2, y2] of spikes) {
+    const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1))
+    for (let s = 0; s <= steps; s++) {
+      const t = steps === 0 ? 0 : s / steps
+      const px = Math.round(x + x1 + (x2 - x1) * t)
+      const py = Math.round(y + y1 + (y2 - y1) * t)
+      ctx.fillStyle = '#140a18'
+      ctx.fillRect(px - 1, py - 1, 3, 3)
+    }
+    for (let s = 0; s <= steps; s++) {
+      const t = steps === 0 ? 0 : s / steps
+      const px = Math.round(x + x1 + (x2 - x1) * t)
+      const py = Math.round(y + y1 + (y2 - y1) * t)
+      ctx.fillStyle = '#ffe45e'
+      ctx.fillRect(px, py, 1, 1)
+    }
+  }
+
+  // Animated falling cold-sweat drop on the upper-right temple
+  const cycle = (tick % 12) / 12
+  const sx = Math.round(x + 15)
+  const sy = Math.round(y - 2 + cycle * 9)
+  ctx.fillStyle = '#140a18'
+  ctx.fillRect(sx - 1, sy - 2, 5, 7)
+  ctx.fillStyle = '#a8ecff'
+  ctx.fillRect(sx, sy - 1, 3, 5)
+  ctx.fillStyle = '#6ec8f0'
+  ctx.fillRect(sx + 2, sy + 1, 1, 3)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(sx, sy - 1, 1, 2)
+
+  ctx.restore()
+}
+
+

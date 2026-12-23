@@ -17,6 +17,8 @@ import { drawTableMedallion } from './medallions.ts'
 import type { CoinFaceStyle } from './medallions.ts'
 import {
   drawCoinLandingFx,
+  drawNpcShockMarks,
+  drawNpcSpeechBubble,
   drawPixelChipStack,
   drawPixelGlassRipples,
   drawPixelMintSteam,
@@ -26,7 +28,7 @@ import {
   drawTableActionButtons,
   drawTrapActionFx,
 } from './tablePropsPx.ts'
-import type { TableActionButtonRect, TableActionId } from './tablePropsPx.ts'
+import type { NpcMood, TableActionButtonRect, TableActionId } from './tablePropsPx.ts'
 
 export const STAGE_W = 480
 export const STAGE_H = 448
@@ -73,10 +75,12 @@ export interface StageInteractiveLayout {
 }
 
 type CharActionKind = 'nod' | 'lunge' | 'recoil' | 'collapse'
+type IndoorNpcId = 'kid' | 'spectator' | 'bartender'
 type HoverTarget =
   | { kind: 'color'; colorId: ColorId }
   | { kind: 'slot'; slotIndex: number }
   | { kind: 'action'; id: TableActionId }
+  | { kind: 'npc'; npcId: IndoorNpcId }
   | null
 
 export class StageRenderer {
@@ -115,6 +119,8 @@ export class StageRenderer {
   private coinDropFx: { slotIndex: number; tick: number; duration: number } | null = null
   private pinRevealFx: { tick: number; duration: number } | null = null
   private trapSeq: { event: TriggeredTrapEvent; tick: number; duration: number } | null = null
+  private npcTapBubble: { npcId: IndoorNpcId; text: string; ticksLeft: number } | null = null
+  private npcTapCounter = 0
 
   private snapshot: StageSnapshot | null = null
   private onMoodVisualChange?: (mood: DealerMood) => void
@@ -199,6 +205,7 @@ export class StageRenderer {
           duration: 42,
         }
         this.charAction = { kind: 'lunge', tick: 0, duration: 24 }
+        this.npcTapBubble = null
         this.triggerShiftFlash()
       } else {
         const lastEntry = gs.history[gs.history.length - 1]
@@ -218,6 +225,7 @@ export class StageRenderer {
       this.pinRevealFx = null
       this.coinDropFx = null
       this.charAction = null
+      this.npcTapBubble = null
     }
 
     this.snapshot = next
@@ -287,6 +295,12 @@ export class StageRenderer {
         this.pressedColorId = null
       }
     }
+    if (this.npcTapBubble) {
+      this.npcTapBubble.ticksLeft -= 1
+      if (this.npcTapBubble.ticksLeft <= 0) {
+        this.npcTapBubble = null
+      }
+    }
   }
 
   public triggerShiftFlash(): void {
@@ -350,60 +364,138 @@ export class StageRenderer {
     return { bank, slots, actions }
   }
 
-  private hitTest(cx: number, cy: number): HoverTarget {
-    if (!this.snapshot) return null
-    const gs = this.snapshot.gameState
-    if (gs.role !== 'breaker') return null
-
-    const layout = this.getInteractiveLayout()
-
-    // 1. Tabletop action buttons (generous 3px vertical hit pad for mobile thumbs)
-    for (const b of layout.actions) {
-      if (b.disabled) continue
-      if (cx >= b.x - 2 && cx <= b.x + b.w + 2 && cy >= b.y - 3 && cy <= b.y + b.h + 4) {
-        return { kind: 'action', id: b.id }
-      }
+  private computeNpcMood(
+    gameState: GameState,
+    tension: number,
+    activeMood: DealerMood,
+  ): NpcMood {
+    if (
+      gameState.status === 'won' ||
+      tension >= 2 ||
+      activeMood === 'nervous' ||
+      activeMood === 'panic' ||
+      activeMood === 'sweat_freeze' ||
+      activeMood === 'unhinged' ||
+      activeMood === 'meltdown' ||
+      activeMood === 'breakdown' ||
+      activeMood === 'soul_drain' ||
+      activeMood === 'utter_defeat'
+    ) {
+      return 'shock'
     }
-
-    if (gs.status !== 'playing') return null
-
-    const lockedSet = new Set<ColorId>(gs.lockedColors)
-    // 2. Medallion bank coins (pick closest within generous ellipse)
-    let bestColor: { colorId: ColorId; dist: number } | null = null
-    for (const spot of layout.bank) {
-      if (lockedSet.has(spot.colorId)) continue
-      const hitRx = spot.rx + 5
-      const hitRy = spot.ry + 8
-      const dx = (cx - spot.cx) / hitRx
-      const dy = (cy - (spot.topY + 2)) / hitRy
-      const dist = dx * dx + dy * dy
-      if (dist <= 1 && (!bestColor || dist < bestColor.dist)) {
-        bestColor = { colorId: spot.colorId, dist }
-      }
+    if (this.trapSeq !== null || gameState.status === 'lost' || activeMood === 'smug') {
+      return 'smug'
     }
-    if (bestColor) return { kind: 'color', colorId: bestColor.colorId }
+    return 'calm'
+  }
 
-    // 3. Active wager slots
-    let bestSlot: { slotIndex: number; dist: number } | null = null
-    for (const slot of layout.slots) {
-      const hitRx = slot.rx + 4
-      const hitRy = slot.ry + 7
-      const dx = (cx - slot.cx) / hitRx
-      const dy = (cy - slot.cy) / hitRy
-      const dist = dx * dx + dy * dy
-      if (dist <= 1 && (!bestSlot || dist < bestSlot.dist)) {
-        bestSlot = { slotIndex: slot.slotIndex, dist }
-      }
+  private hitTestNpc(cx: number, cy: number): HoverTarget {
+    if (cx >= 36 && cx <= 116 && cy >= 132 && cy <= 216) {
+      return { kind: 'npc', npcId: 'kid' }
     }
-    if (bestSlot) return { kind: 'slot', slotIndex: bestSlot.slotIndex }
-
+    if (cx >= 312 && cx <= 394 && cy >= 132 && cy <= 216) {
+      return { kind: 'npc', npcId: 'spectator' }
+    }
+    if (cx >= 384 && cx <= 468 && cy >= 124 && cy <= 212) {
+      return { kind: 'npc', npcId: 'bartender' }
+    }
     return null
   }
 
+  private pickNpcTapLine(npcId: IndoorNpcId, mood: NpcMood): string {
+    const lines: Record<IndoorNpcId, Record<NpcMood, readonly string[]>> = {
+      kid: {
+        calm: ['おっ、いい目してるね', 'コインの音、すきだなあ'],
+        smug: ['へへ、引っかかれ…', 'サイン通りだぜ！'],
+        shock: ['やべっ、バレた!?', 'げっ…逃げよっ！'],
+      },
+      spectator: {
+        calm: ['いい勝負になりそうだ', '俺も昔は鳴らしたもんだ'],
+        smug: ['旦那のペースだな', 'クク…勝負ありだな'],
+        shock: ['流れ変わったな！', 'おいおい、本気かよ…'],
+      },
+      bartender: {
+        calm: ['ミントティーでも？', '焦らずじっくり読みな'],
+        smug: ['今夜の卓は荒れるぞ', '旦那の仕掛けに気をつけな'],
+        shock: ['大した度胸だ…', 'こいつは伝説になるな'],
+      },
+    }
+    const pool = lines[npcId][mood]
+    const text = pool[this.npcTapCounter % pool.length] ?? pool[0]!
+    this.npcTapCounter += 1
+    return text
+  }
+
+  private hitTest(cx: number, cy: number): HoverTarget {
+    if (!this.snapshot) return null
+    const gs = this.snapshot.gameState
+
+    if (gs.role === 'breaker') {
+      const layout = this.getInteractiveLayout()
+
+      // 1. Tabletop action buttons (generous 3px vertical hit pad for mobile thumbs)
+      for (const b of layout.actions) {
+        if (b.disabled) continue
+        if (cx >= b.x - 2 && cx <= b.x + b.w + 2 && cy >= b.y - 3 && cy <= b.y + b.h + 4) {
+          return { kind: 'action', id: b.id }
+        }
+      }
+
+      if (gs.status === 'playing') {
+        const lockedSet = new Set<ColorId>(gs.lockedColors)
+        // 2. Medallion bank coins (pick closest within generous ellipse)
+        let bestColor: { colorId: ColorId; dist: number } | null = null
+        for (const spot of layout.bank) {
+          if (lockedSet.has(spot.colorId)) continue
+          const hitRx = spot.rx + 5
+          const hitRy = spot.ry + 8
+          const dx = (cx - spot.cx) / hitRx
+          const dy = (cy - (spot.topY + 2)) / hitRy
+          const dist = dx * dx + dy * dy
+          if (dist <= 1 && (!bestColor || dist < bestColor.dist)) {
+            bestColor = { colorId: spot.colorId, dist }
+          }
+        }
+        if (bestColor) return { kind: 'color', colorId: bestColor.colorId }
+
+        // 3. Active wager slots
+        let bestSlot: { slotIndex: number; dist: number } | null = null
+        for (const slot of layout.slots) {
+          const hitRx = slot.rx + 4
+          const hitRy = slot.ry + 7
+          const dx = (cx - slot.cx) / hitRx
+          const dy = (cy - slot.cy) / hitRy
+          const dist = dx * dx + dy * dy
+          if (dist <= 1 && (!bestSlot || dist < bestSlot.dist)) {
+            bestSlot = { slotIndex: slot.slotIndex, dist }
+          }
+        }
+        if (bestSlot) return { kind: 'slot', slotIndex: bestSlot.slotIndex }
+      }
+    }
+
+    // 4. Indoor Cairo tavern NPCs (lowest priority so gameplay taps always win)
+    return this.hitTestNpc(cx, cy)
+  }
+
   public clickAtCanvas(cx: number, cy: number): boolean {
-    if (!this.interactionHandlers) return false
     const hit = this.hitTest(cx, cy)
     if (!hit) return false
+
+    if (hit.kind === 'npc' && this.snapshot) {
+      const { gameState, reaction, forcedMood } = this.snapshot
+      const activeMood: DealerMood = forcedMood ?? this.cutInMood ?? reaction.mood
+      const npcMood = this.computeNpcMood(gameState, reaction.tension, activeMood)
+      this.npcTapBubble = {
+        npcId: hit.npcId,
+        text: this.pickNpcTapLine(hit.npcId, npcMood),
+        ticksLeft: 56,
+      }
+      this.draw()
+      return true
+    }
+
+    if (!this.interactionHandlers) return false
 
     if (hit.kind === 'color') {
       this.pressedColorId = hit.colorId
@@ -433,8 +525,12 @@ export class StageRenderer {
       { key: 'bg', src: './assets/stage/bg_ruined.png' },
       { key: 'table', src: './assets/stage/table_448.png' },
       { key: 'npc_bartender', src: './assets/stage/npc_bartender.png' },
+      { key: 'npc_bartender_smug', src: './assets/stage/npc_bartender_smug.png' },
       { key: 'npc_cheat_kid', src: './assets/stage/npc_cheat_kid.png' },
+      { key: 'npc_cheat_kid_smug', src: './assets/stage/npc_cheat_kid_smug.png' },
+      { key: 'npc_cheat_kid_shock', src: './assets/stage/npc_cheat_kid_shock.png' },
       { key: 'npc_spectator', src: './assets/stage/npc_spectator.png' },
+      { key: 'npc_spectator_smug', src: './assets/stage/npc_spectator_smug.png' },
     ]
     for (const dealerId of DEALER_IDS) {
       for (const mood of DEALER_PROFILES[dealerId].availableMoods) {
@@ -1243,24 +1339,48 @@ export class StageRenderer {
     drawCairoBackgroundLife(this.ctx, animTick, dxBg, dyBg)
 
     // Indoor Cairo tavern NPCs in matching CPS-2 dealer art style (behind the main dealer)
-    const npcBartender = this.getSwappedLayer('npc_bartender', paletteId)
-    const npcSpectator = this.getSwappedLayer('npc_spectator', paletteId)
-    const npcCheatKid = this.getSwappedLayer('npc_cheat_kid', paletteId)
+    const npcMood = this.computeNpcMood(gameState, reaction.tension, activeMood)
+    const bartKey = npcMood === 'smug' ? 'npc_bartender_smug' : 'npc_bartender'
+    const specKey = npcMood === 'smug' ? 'npc_spectator_smug' : 'npc_spectator'
+    const kidKey =
+      npcMood === 'shock'
+        ? 'npc_cheat_kid_shock'
+        : npcMood === 'smug'
+          ? 'npc_cheat_kid_smug'
+          : 'npc_cheat_kid'
+    const npcBartender =
+      this.getSwappedLayer(bartKey, paletteId) ?? this.getSwappedLayer('npc_bartender', paletteId)
+    const npcSpectator =
+      this.getSwappedLayer(specKey, paletteId) ?? this.getSwappedLayer('npc_spectator', paletteId)
+    const npcCheatKid =
+      this.getSwappedLayer(kidKey, paletteId) ?? this.getSwappedLayer('npc_cheat_kid', paletteId)
     const npcDx = Math.round(this.smoothX * 0.4)
     const npcDy = Math.round(this.smoothY * 0.3)
+    const npcShockX = npcMood === 'shock' && (animTick & 1) === 1 ? (animTick & 2 ? 1 : -1) : 0
 
     if (npcBartender) {
       const bartBob = Math.round(Math.sin(this.tick * 0.07) * 1.0)
-      this.ctx.drawImage(npcBartender, 372 + npcDx, 118 + npcDy + bartBob, 102, 102)
+      const bx = 372 + npcDx + npcShockX
+      const by = 118 + npcDy + bartBob
+      this.ctx.drawImage(npcBartender, bx, by, 102, 102)
+      if (npcMood === 'shock') {
+        drawNpcShockMarks(this.ctx, bx + 52, by + 22, animTick)
+      }
     }
     if (npcSpectator) {
       const specBob = Math.round(Math.sin(this.tick * 0.06 + 1.4) * 1.0)
-      this.ctx.drawImage(npcSpectator, 304 + npcDx, 126 + npcDy + specBob, 104, 104)
+      const sx = 304 + npcDx + npcShockX
+      const sy = 126 + npcDy + specBob
+      this.ctx.drawImage(npcSpectator, sx, sy, 104, 104)
+      if (npcMood === 'shock') {
+        drawNpcShockMarks(this.ctx, sx + 52, sy + 24, animTick + 4)
+      }
     }
     if (npcCheatKid) {
       const kidBob = Math.round(Math.sin(this.tick * 0.1 + 0.7) * 1.2)
       const trapPop = this.trapSeq ? -4 : 0
-      this.ctx.drawImage(npcCheatKid, 28 + npcDx, 128 + npcDy + kidBob + trapPop, 98, 98)
+      const kidShockX = npcMood === 'shock' ? -npcShockX : 0
+      this.ctx.drawImage(npcCheatKid, 28 + npcDx + kidShockX, 128 + npcDy + kidBob + trapPop, 98, 98)
     }
 
     // High-craft 1px CPS-2 pixel tension aura behind dealer's shoulders
@@ -1343,6 +1463,87 @@ export class StageRenderer {
         pal.theme.border,
         animTick,
       )
+    }
+
+    // Contextual retro pixel speech bubbles for the 3 indoor Cairo tavern NPCs
+    const npcAnchors: Record<IndoorNpcId, [number, number]> = {
+      kid: [78 + npcDx, 126 + npcDy],
+      spectator: [356 + npcDx, 124 + npcDy],
+      bartender: [416 + npcDx, 116 + npcDy],
+    }
+    if (this.npcTapBubble) {
+      const [ax, ay] = npcAnchors[this.npcTapBubble.npcId]
+      drawNpcSpeechBubble(this.ctx, this.npcTapBubble.text, ax, ay, npcMood)
+    } else if (this.trapSeq !== null) {
+      const [ax, ay] = npcAnchors.kid
+      if (npcMood === 'shock') {
+        drawNpcSpeechBubble(this.ctx, 'やべっ、バレた!?', ax, ay, 'shock')
+      } else {
+        drawNpcSpeechBubble(this.ctx, 'サイン通りだぜ！', ax, ay, 'smug')
+      }
+    } else if (gameState.status === 'won') {
+      const [kx, ky] = npcAnchors.kid
+      const [bx, by] = npcAnchors.bartender
+      drawNpcSpeechBubble(this.ctx, 'げっ…逃げよっ！', kx, ky, 'shock')
+      drawNpcSpeechBubble(this.ctx, '今夜は俺のおごりだ', bx, by, 'calm')
+    } else if (gameState.status === 'lost') {
+      const [ax, ay] = npcAnchors.spectator
+      drawNpcSpeechBubble(this.ctx, 'クク…勝負ありだな', ax, ay, 'smug')
+    } else if (npcMood === 'shock') {
+      const pick = Math.floor(this.tick / 90) % 3
+      if (pick === 0) {
+        drawNpcSpeechBubble(this.ctx, 'やべっ、バレた!?', npcAnchors.kid[0], npcAnchors.kid[1], 'shock')
+      } else if (pick === 1) {
+        drawNpcSpeechBubble(
+          this.ctx,
+          '流れ変わったな！',
+          npcAnchors.spectator[0],
+          npcAnchors.spectator[1],
+          'shock',
+        )
+      } else {
+        drawNpcSpeechBubble(
+          this.ctx,
+          '大した度胸だ…',
+          npcAnchors.bartender[0],
+          npcAnchors.bartender[1],
+          'shock',
+        )
+      }
+    } else if (npcMood === 'smug') {
+      const pick = Math.floor(this.tick / 90) % 2
+      if (pick === 0) {
+        drawNpcSpeechBubble(this.ctx, 'へへ、引っかかれ…', npcAnchors.kid[0], npcAnchors.kid[1], 'smug')
+      } else {
+        drawNpcSpeechBubble(
+          this.ctx,
+          '旦那のペースだな',
+          npcAnchors.spectator[0],
+          npcAnchors.spectator[1],
+          'smug',
+        )
+      }
+    } else {
+      const pick = Math.floor(this.tick / 100) % 3
+      if (pick === 0) {
+        drawNpcSpeechBubble(
+          this.ctx,
+          'ミントティーでも？',
+          npcAnchors.bartender[0],
+          npcAnchors.bartender[1],
+          'calm',
+        )
+      } else if (pick === 1) {
+        drawNpcSpeechBubble(
+          this.ctx,
+          'いい勝負になりそうだ',
+          npcAnchors.spectator[0],
+          npcAnchors.spectator[1],
+          'calm',
+        )
+      } else {
+        drawNpcSpeechBubble(this.ctx, 'おっ、いい目してるね', npcAnchors.kid[0], npcAnchors.kid[1], 'calm')
+      }
     }
 
     // Stage-contained trap trigger action FX (flying snatched chip / blackout smoke / iron chains) + cut-in banner

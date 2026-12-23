@@ -10,9 +10,9 @@ os.makedirs(SHOTS, exist_ok=True)
 
 
 def wait_for_stage_preload(page):
-    # 2 (bg, table) + 3 (indoor NPCs) + 11 (valenti) + 6 (aurelius v2) + 3 (kain v2) = 25 sprites
+    # 2 (bg, table) + 3 (indoor NPCs) + 4 (NPC expression variants) + 11 (valenti) + 6 (aurelius v2) + 3 (kain v2) = 29 sprites
     page.wait_for_function(
-        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 25 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 29 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
         timeout=12000,
     )
 
@@ -44,6 +44,20 @@ def main():
             page.goto("http://localhost:4186/", wait_until="networkidle")
             wait_for_stage_preload(page)
             page.wait_for_timeout(300)
+
+            # Verify PWA manifest & antique-coin icon links and HTTP 200 responses
+            assert page.locator('link[rel="manifest"]').count() == 1, "Missing manifest link!"
+            assert page.locator('link[rel="icon"]').count() == 1, "Missing favicon link!"
+            assert page.locator('link[rel="apple-touch-icon"]').count() == 1, "Missing apple-touch-icon link!"
+            for asset_path in [
+                "/manifest.webmanifest",
+                "/icons/icon-192.png",
+                "/icons/icon-512.png",
+                "/icons/apple-touch-icon.png",
+                "/icons/favicon-32.png",
+            ]:
+                resp = page.request.get(f"http://localhost:4186{asset_path}")
+                assert resp.status == 200, f"Expected HTTP 200 for {asset_path}, got {resp.status}"
 
             # Zoom prevention meta & touch-action CSS
             vp_content = page.evaluate(
@@ -88,6 +102,12 @@ def main():
 
             trap_hints = page.evaluate("window.__mastermind.state().trapHints")
             assert len(trap_hints) == 2, f"Expected 2 telegraphed trap hints, got {len(trap_hints)}"
+
+            # Tap indoor NPC (npc_cheat_kid at canvas 78, 175) to trigger reaction speech bubble
+            kid_x = canvas_box["x"] + (78.0 / 480.0) * canvas_box["width"]
+            kid_y = canvas_box["y"] + (175.0 / 448.0) * canvas_box["height"]
+            page.mouse.click(kid_x, kid_y)
+            page.wait_for_timeout(120)
             page.screenshot(path=os.path.join(SHOTS, "v9_pc_tabletop_init.png"))
 
             # Verify direct tabletop play: click 4 coins on the marble medallion bank + click tabletop [決定]
