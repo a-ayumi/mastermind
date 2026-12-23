@@ -200,19 +200,6 @@ const dealerSpeechEl = getEl<HTMLSpanElement>('dealer-speech')
 const paletteStripEl = getEl<HTMLDivElement>('palette-strip')
 const toggleCrtEl = getEl<HTMLInputElement>('toggle-crt')
 
-const assistBarEl = getEl<HTMLElement>('assist-bar')
-const toggleCandidates = getEl<HTMLInputElement>('toggle-candidates')
-const toggleHints = getEl<HTMLInputElement>('toggle-hints')
-const candidateReadoutEl = getEl<HTMLDivElement>('candidate-readout')
-const hintControlsEl = getEl<HTMLDivElement>('hint-controls')
-const btnHintOptimal = getEl<HTMLButtonElement>('btn-hint-optimal')
-const btnHintReveal = getEl<HTMLButtonElement>('btn-hint-reveal')
-const hintUsageBadgeEl = getEl<HTMLSpanElement>('hint-usage-badge')
-const hintCardEl = getEl<HTMLDivElement>('hint-card')
-const hintReasonEl = getEl<HTMLSpanElement>('hint-reason')
-const hintPreviewEl = getEl<HTMLDivElement>('hint-preview')
-const btnApplyHint = getEl<HTMLButtonElement>('btn-apply-hint')
-
 const trapAlertBannerEl = getEl<HTMLElement>('trap-alert-banner')
 const secretRowEl = getEl<HTMLElement>('secret-row')
 
@@ -390,52 +377,6 @@ function renderRoleBar(state: GameState): void {
   btnRoleMaker.classList.toggle('is-active', state.role === 'maker')
 }
 
-function renderAssist(state: GameState): void {
-  if (state.role !== 'breaker') {
-    assistBarEl.hidden = true
-    return
-  }
-  assistBarEl.hidden = false
-  toggleCandidates.checked = state.assist.showCandidateCount
-  toggleHints.checked = state.assist.enableHint
-
-  if (!state.assist.showCandidateCount) {
-    candidateReadoutEl.textContent = '候補数: 非表示'
-  } else if (!state.candidateStats.exact || state.candidateStats.remaining === null) {
-    candidateReadoutEl.textContent = '候補数: 計算対象外 (>10万)'
-  } else {
-    candidateReadoutEl.textContent = `残り候補: ${state.candidateStats.remaining.toLocaleString('ja-JP')}通り`
-  }
-
-  hintControlsEl.hidden = !state.assist.enableHint
-  const isPlaying = state.status === 'playing'
-  btnHintOptimal.disabled = !isPlaying || !state.candidateStats.exact
-  btnHintReveal.disabled =
-    !isPlaying || Object.keys(state.revealedPositions).length >= state.config.codeLength
-  hintUsageBadgeEl.textContent = `ヒント使用: ${state.hintsUsed}回`
-
-  if (!state.assist.enableHint || !state.lastHint || !isPlaying) {
-    hintCardEl.hidden = true
-    return
-  }
-
-  hintCardEl.hidden = false
-  hintReasonEl.textContent = state.lastHint.reason
-  hintPreviewEl.replaceChildren()
-
-  if (state.lastHint.kind === 'optimal-guess') {
-    for (const colorId of state.lastHint.guess) {
-      hintPreviewEl.appendChild(createPegElement(colorId, { small: true }))
-    }
-  } else {
-    const posLabel = document.createElement('span')
-    posLabel.className = 'mono-text'
-    posLabel.textContent = `${state.lastHint.index + 1}桁目 =`
-    hintPreviewEl.appendChild(posLabel)
-    hintPreviewEl.appendChild(createPegElement(state.lastHint.color, { small: true }))
-  }
-}
-
 function renderTrapAlert(state: GameState): void {
   if (
     (state.role === 'maker' && state.phase === 'setup') ||
@@ -551,11 +492,7 @@ function renderHistory(state: GameState): void {
 
   const penaltyNote = state.penaltyAttempts > 0 ? ` (罠+${state.penaltyAttempts})` : ''
   if (state.role === 'maker') {
-    const aiRem =
-      state.candidateStats.exact && state.candidateStats.remaining !== null
-        ? ` ・ AI残${state.candidateStats.remaining.toLocaleString('ja-JP')}`
-        : ''
-    attemptCounterEl.textContent = `AI消費: ${state.attemptsUsed}/${state.config.maxAttempts}${penaltyNote}${aiRem}`
+    attemptCounterEl.textContent = `AI消費: ${state.attemptsUsed}/${state.config.maxAttempts}${penaltyNote}`
     boardLegendEl.textContent = 'AI の推理ログ'
   } else {
     attemptCounterEl.textContent = `消費: ${state.attemptsUsed}/${state.config.maxAttempts}${penaltyNote}`
@@ -641,16 +578,6 @@ function renderHistory(state: GameState): void {
       fbText.className = 'fb-text mono-text'
       fbText.textContent = `${entry.feedback.hits}H ${entry.feedback.blows}B`
       fbEl.appendChild(fbText)
-    }
-
-    const showRem =
-      (state.role === 'maker' || state.assist.showCandidateCount) &&
-      entry.remainingAfter !== null
-    if (showRem) {
-      const remBadge = document.createElement('span')
-      remBadge.className = 'fb-remaining mono-text'
-      remBadge.textContent = `残${entry.remainingAfter!.toLocaleString('ja-JP')}`
-      fbEl.appendChild(remBadge)
     }
 
     main.appendChild(fbEl)
@@ -1005,7 +932,6 @@ function render(state: GameState, triggerFlash = false): void {
   ruleSummaryEl.textContent = formatRuleSummary(state.config)
   renderRoleBar(state)
   renderStageAndProps(state, triggerFlash)
-  renderAssist(state)
   renderTrapAlert(state)
   renderSecretBar(state)
   renderHistory(state)
@@ -1385,16 +1311,7 @@ btnRoleMaker.addEventListener('click', () => {
   closeSettingsModal()
 })
 
-// Wire Assist & Breaker
-toggleCandidates.addEventListener('change', () => {
-  engine.updateAssist({ showCandidateCount: toggleCandidates.checked })
-})
-toggleHints.addEventListener('change', () => {
-  engine.updateAssist({ enableHint: toggleHints.checked })
-})
-btnHintOptimal.addEventListener('click', () => engine.requestOptimalHint())
-btnHintReveal.addEventListener('click', () => engine.requestRevealHint())
-btnApplyHint.addEventListener('click', () => engine.applyHintGuess())
+// Wire Breaker
 btnBackspace.addEventListener('click', () => engine.backspace())
 btnClear.addEventListener('click', () => engine.clearCurrentGuess())
 btnCopyLast.addEventListener('click', () => engine.copyLastGuess())

@@ -66,6 +66,7 @@ def main():
             assert page.locator("#table-props").count() == 0, "#table-props should be removed!"
             assert page.locator("#trap-status-bar").count() == 0, "#trap-status-bar should be removed!"
             assert page.locator(".stage-toolbar").count() == 0, ".stage-toolbar should be removed!"
+            assert page.locator("#assist-bar").count() == 0, "#assist-bar should be removed!"
 
             # Assert .retro-dialog sits BELOW #stage-canvas
             canvas_box = page.locator("#stage-canvas").bounding_box()
@@ -86,14 +87,16 @@ def main():
             # Initial calm (Palette A)
             init_dealer = page.evaluate("window.__mastermind.dealer()")
             assert init_dealer["mood"] == "calm", f"Expected calm, got {init_dealer['mood']}"
-            page.screenshot(path=os.path.join(SHOTS, "v6_pc_clean_A.png"))
+            page.screenshot(path=os.path.join(SHOTS, "v7_pc_clean_A.png"))
 
-            # Verify no raw emojis in UI chrome
+            # Verify no raw emojis or removed assist labels in main UI
             body_text = page.locator("#app").text_content() or ""
             for em in ["💣", "🌫", "💨", "🔒"]:
                 assert em not in body_text, f"Found raw emoji {em} in UI!"
+            for removed_txt in ["候補数", "残り候補", "おすすめ手", "1桁開示"]:
+                assert removed_txt not in body_text, f"Found removed assist text {removed_txt} in UI!"
 
-            # Trigger trap -> expect trap banner + shrunken chip stack + spent/armed trap cards + J2
+            # Trigger trap -> expect trap banner + antique brass chip stack + perspective trap cards + J2
             traps = page.evaluate("window.__mastermind.traps()")
             secret = page.evaluate("window.__mastermind.secret()")
             assert len(traps) == 2
@@ -105,18 +108,22 @@ def main():
             page.evaluate("g => window.__mastermind.submit(g)", trap_guess)
             page.wait_for_timeout(280)
             assert not page.locator("#trap-alert-banner").is_hidden()
-            page.screenshot(path=os.path.join(SHOTS, "v6_pc_play_J2.png"))
+            page.screenshot(path=os.path.join(SHOTS, "v7_pc_play_J2.png"))
+            # Capture crisp close-up of the stage canvas alone for pixel-art quality inspection
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v7_stage_play_J2.png"))
 
-            # Check soul_drain & utter_defeat (NO floating soul wisp!)
+            # High-tension near-solve in Palette A to inspect pixel glass ripples + CPS-2 aura + chips + cards
+            locked = page.evaluate("window.__mastermind.state().lockedColors")
+            if len(locked) > 0:
+                uc = next(c for c in range(6) if c not in locked)
+                page.evaluate("g => window.__mastermind.submit(g)", [uc] * len(secret))
+                page.wait_for_timeout(120)
+            near_guess = list(secret)
+            near_guess[0] = (secret[0] + 1) % 6
+            page.evaluate("g => window.__mastermind.submit(g)", near_guess)
             page.evaluate("window.__mastermind.setPalette('A')")
-            page.evaluate("window.__mastermind.previewMood('soul_drain')")
-            page.wait_for_timeout(340)
-            page.screenshot(path=os.path.join(SHOTS, "v6_pc_souldrain_A.png"))
-
-            page.evaluate("window.__mastermind.setPalette('J6')")
-            page.evaluate("window.__mastermind.previewMood('utter_defeat')")
-            page.wait_for_timeout(340)
-            page.screenshot(path=os.path.join(SHOTS, "v6_pc_utterdefeat_J6.png"))
+            page.wait_for_timeout(320)
+            page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v7_stage_tension3_A.png"))
 
             page.evaluate("window.__mastermind.setPalette('auto')")
             page.evaluate("window.__mastermind.previewMood(null)")
@@ -185,7 +192,7 @@ def main():
 
             sw, iw = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
             assert sw <= iw, f"Mobile clean overflow: {sw} > {iw}"
-            mpage.screenshot(path=os.path.join(SHOTS, "v6_mob_clean_A.png"), full_page=True)
+            mpage.screenshot(path=os.path.join(SHOTS, "v7_mob_clean_A.png"), full_page=True)
 
             # Mobile active high-tension play in J3 (with chips depleted + near solve)
             m_secret = mpage.evaluate("window.__mastermind.secret()")
@@ -196,12 +203,12 @@ def main():
             mpage.wait_for_timeout(320)
             sw2, iw2 = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
             assert sw2 <= iw2, f"Mobile play overflow: {sw2} > {iw2}"
-            mpage.screenshot(path=os.path.join(SHOTS, "v6_mob_play_J3.png"), full_page=True)
+            mpage.screenshot(path=os.path.join(SHOTS, "v7_mob_play_J3.png"), full_page=True)
 
             # Mobile Settings modal
             mpage.locator("#btn-open-settings").click()
             mpage.wait_for_timeout(240)
-            mpage.screenshot(path=os.path.join(SHOTS, "v6_mob_settings.png"))
+            mpage.screenshot(path=os.path.join(SHOTS, "v7_mob_settings.png"))
 
             browser.close()
     finally:
@@ -214,7 +221,7 @@ def main():
             print("  -", e)
         sys.exit(1)
 
-    print("ALL V6 VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
+    print("ALL V7 VERIFY CHECKS PASSED! Screenshots saved to", SHOTS)
 
 
 if __name__ == "__main__":

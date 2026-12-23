@@ -1,0 +1,718 @@
+/**
+ * High-craft 1px pixel-art tabletop props & animated FX matching table_clean.png.
+ * All sprites are rasterized strictly on integer pixel grids (zero anti-aliased vector strokes)
+ * and cached in offscreen canvases for crisp 480x360 pixel rendering.
+ */
+
+const NUM_GLYPHS: Readonly<Record<string, readonly string[]>> = {
+  '0': ['0110', '1001', '1011', '1101', '1001', '0110'],
+  '1': ['010', '110', '010', '010', '010', '111'],
+  '2': ['0110', '1001', '0010', '0100', '1000', '1111'],
+  '3': ['1110', '0001', '0110', '0001', '1001', '0110'],
+  '4': ['0010', '0110', '1010', '1111', '0010', '0010'],
+  '5': ['1111', '1000', '1110', '0001', '1001', '0110'],
+  '6': ['0110', '1000', '1110', '1001', '1001', '0110'],
+  '7': ['1111', '0001', '0010', '0100', '0100', '0100'],
+  '8': ['0110', '1001', '0110', '1001', '1001', '0110'],
+  '9': ['0110', '1001', '0111', '0001', '1001', '0110'],
+}
+
+const propSpriteCache = new Map<string, HTMLCanvasElement>()
+
+function makeOffscreen(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d')!
+  ctx.imageSmoothingEnabled = false
+  return [c, ctx]
+}
+
+function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
+  ctx.fillStyle = color
+  ctx.fillRect(Math.round(x), Math.round(y), 1, 1)
+}
+
+/**
+ * Builds a 20x12 pixel-art isometric antique brass (or crimson-enamel urgent) betting chip.
+ * Matches the warm sepia-ink outline, milled reeded side, and directional specular of table_clean.png.
+ */
+function getChipSprite(urgent: boolean, glintPhase: number): HTMLCanvasElement {
+  const key = `chip_${urgent ? 'u' : 'n'}_${glintPhase}`
+  const cached = propSpriteCache.get(key)
+  if (cached) return cached
+
+  const w = 20
+  const h = 12
+  const [c, ctx] = makeOffscreen(w, h)
+
+  const cx = 9.5
+  const topCy = 4.5
+  const rx = 8.4
+  const ry = 3.8
+  const wallH = 3
+
+  // Palette tuned to match table_clean.png's antique brass tray & sepia ink
+  const ink = '#21150e'
+  const rimDark = urgent ? '#54141d' : '#5e4017'
+  const rimMid = urgent ? '#962332' : '#9c6e28'
+  const rimLit = urgent ? '#cf4250' : '#d6a647'
+  const rimHi = urgent ? '#ff9e96' : '#fff3bd'
+  const coreDark = urgent ? '#6e1420' : '#855c1f'
+  const coreMid = urgent ? '#b52838' : '#c99638'
+  const coreLit = urgent ? '#e64956' : '#ebd072'
+
+  // 1. Milled cylinder wall (y from topCy to topCy + wallH)
+  for (let y = Math.floor(topCy); y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (x - cx) / rx
+      const dyBot = (y - (topCy + wallH)) / ry
+      const inBot = dx * dx + dyBot * dyBot <= 1.0
+      const inSide = Math.abs(dx) <= 1.0 && y >= topCy && y <= topCy + wallH
+      if (!inBot && !inSide) continue
+
+      // Outer 1px outline
+      const dxOut = (x - cx) / (rx - 0.9)
+      const dyOut = (y - (topCy + wallH)) / (ry - 0.8)
+      const isEdge =
+        Math.abs(x - cx) > rx - 0.9 ||
+        (y > topCy + wallH && dxOut * dxOut + dyOut * dyOut > 1.0)
+      if (isEdge) {
+        px(ctx, x, y, ink)
+        continue
+      }
+
+      // Milled reeding vertical stripes with directional left-to-right brass shading
+      const normX = (x - (cx - rx)) / (rx * 2)
+      const reed = (x & 1) === 0
+      let col = rimDark
+      if (normX < 0.25) col = reed ? rimHi : rimLit
+      else if (normX < 0.52) col = reed ? rimLit : rimMid
+      else if (normX < 0.78) col = reed ? rimMid : rimDark
+      else col = rimDark
+      px(ctx, x, y, col)
+    }
+  }
+
+  // 2. Top beveled coin face
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (x - cx) / rx
+      const dy = (y - topCy) / ry
+      const r2 = dx * dx + dy * dy
+      if (r2 > 1.0) continue
+
+      // Crisp 1px outer sepia outline
+      const dxIn = (x - cx) / (rx - 1.0)
+      const dyIn = (y - topCy) / (ry - 0.9)
+      if (dxIn * dxIn + dyIn * dyIn > 1.0) {
+        px(ctx, x, y, ink)
+        continue
+      }
+
+      // Outer brass bevel rim
+      const dxCore = (x - cx) / (rx - 2.4)
+      const dyCore = (y - topCy) / (ry - 1.55)
+      if (dxCore * dxCore + dyCore * dyCore > 1.0) {
+        const diag = dx + dy
+        if (diag < -0.55) px(ctx, x, y, rimHi)
+        else if (diag < 0.25) px(ctx, x, y, rimLit)
+        else px(ctx, x, y, rimMid)
+        continue
+      }
+
+      // Inner recessed ring groove
+      const dxGroove = (x - cx) / (rx - 3.3)
+      const dyGroove = (y - topCy) / (ry - 2.15)
+      if (dxGroove * dxGroove + dyGroove * dyGroove > 1.0) {
+        px(ctx, x, y, coreDark)
+        continue
+      }
+
+      // Inner embossed face with subtle diamond crest & glint sweep
+      const manhattan = Math.abs(x - cx) * 0.55 + Math.abs(y - topCy)
+      let col = dx + dy < 0 ? coreLit : coreMid
+      if (manhattan < 1.35) {
+        col = rimHi
+      } else if (glintPhase >= 0 && Math.abs((x - y * 1.4) - (glintPhase * 3 - 4)) < 1.1) {
+        col = rimHi
+      }
+      px(ctx, x, y, col)
+    }
+  }
+
+  propSpriteCache.set(key, c)
+  return c
+}
+
+/**
+ * Draws shaded 4x6 pixel numerals centered at (cx, y).
+ */
+function drawShadedNumerals(
+  ctx: CanvasRenderingContext2D,
+  num: number,
+  cx: number,
+  y: number,
+  fg: string,
+  hi: string,
+  shadow: string,
+): void {
+  const str = String(Math.max(0, Math.trunc(num)))
+  const widths = str.split('').map((ch) => (NUM_GLYPHS[ch]?.[0]?.length ?? 4))
+  const totalW = widths.reduce((a, b) => a + b, 0) + Math.max(0, str.length - 1)
+  let gx = Math.round(cx - totalW / 2)
+  const gy = Math.round(y)
+
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i]!
+    const g = NUM_GLYPHS[ch] ?? NUM_GLYPHS['0']!
+    const gw = g[0]!.length
+    // Drop shadow pass
+    ctx.fillStyle = shadow
+    for (let r = 0; r < g.length; r++) {
+      for (let col = 0; col < gw; col++) {
+        if (g[r]![col] === '1') {
+          ctx.fillRect(gx + col + 1, gy + r + 1, 1, 1)
+        }
+      }
+    }
+    // Main + top-row highlight pass
+    for (let r = 0; r < g.length; r++) {
+      for (let col = 0; col < gw; col++) {
+        if (g[r]![col] === '1') {
+          ctx.fillStyle = r === 0 ? hi : fg
+          ctx.fillRect(gx + col, gy + r, 1, 1)
+        }
+      }
+    }
+    gx += gw + 1
+  }
+}
+
+/**
+ * Draws remaining attempts (残メダル / AI残手番) as hand-crafted antique brass pixel chip stacks
+ * plus an engraved brass-framed tally plaque resting on the marble tabletop.
+ */
+export function drawPixelChipStack(
+  ctx: CanvasRenderingContext2D,
+  remaining: number,
+  tick: number,
+  dx: number,
+  dy: number,
+): void {
+  const safeRem = Math.max(0, Math.trunc(remaining))
+  const isUrgent = safeRem <= 2
+  const baseY = 315 + dy
+  const centerX = 186 + dx
+
+  const drawContactShadow = (sx: number, sy: number): void => {
+    // Stepped 1px warm marble shadow ellipse (no smooth vector blur)
+    const rx = 10
+    const ry = 4
+    ctx.fillStyle = 'rgba(48, 34, 22, 0.34)'
+    for (let y = -ry; y <= ry; y++) {
+      const span = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y * y) / (ry * ry))))
+      ctx.fillRect(Math.round(sx - span + 2), Math.round(sy + y + 6), span * 2, 1)
+    }
+  }
+
+  if (safeRem === 0) {
+    // Empty tarnished brass ring impression on marble
+    ctx.fillStyle = 'rgba(48, 34, 22, 0.42)'
+    for (let a = 0; a < 24; a++) {
+      const ang = (a / 24) * Math.PI * 2
+      ctx.fillRect(
+        Math.round(centerX + Math.cos(ang) * 8),
+        Math.round(baseY + 4 + Math.sin(ang) * 3.2),
+        1,
+        1,
+      )
+    }
+  } else {
+    const leftCount = Math.min(8, safeRem)
+    const rightCount = Math.max(0, safeRem - 8)
+    const leftX = rightCount > 0 ? 175 + dx : centerX
+    const rightX = 197 + dx
+
+    drawContactShadow(leftX, baseY)
+    if (rightCount > 0) drawContactShadow(rightX, baseY)
+
+    const glint = tick % 18 < 6 ? tick % 18 : -1
+    const chipBase = getChipSprite(isUrgent, -1)
+    const chipTop = getChipSprite(isUrgent, glint)
+
+    for (let h = 0; h < leftCount; h++) {
+      const jitter = h === 0 ? 0 : (h * 5) % 4 === 0 ? 1 : (h * 3) % 5 === 0 ? -1 : 0
+      const sp = h === leftCount - 1 ? chipTop : chipBase
+      ctx.drawImage(sp, Math.round(leftX - 10 + jitter), Math.round(baseY - h * 3 - 4))
+    }
+    for (let h = 0; h < rightCount; h++) {
+      const jitter = h === 0 ? 0 : (h * 7) % 4 === 0 ? -1 : 0
+      const sp = h === rightCount - 1 ? chipTop : chipBase
+      ctx.drawImage(sp, Math.round(rightX - 10 + jitter), Math.round(baseY - h * 3 - 4))
+    }
+  }
+
+  // Engraved brass-framed dark-mahogany tally plaque resting right in front of the stack
+  const plaqueW = safeRem >= 10 ? 20 : 16
+  const plaqueH = 11
+  const plX = Math.round(centerX - plaqueW / 2)
+  const plY = Math.round(baseY + 9)
+
+  // Soft marble shadow under plaque
+  ctx.fillStyle = 'rgba(42, 30, 20, 0.35)'
+  ctx.fillRect(plX + 1, plY + 2, plaqueW, plaqueH)
+  // Sepia outer outline
+  ctx.fillStyle = '#21150e'
+  ctx.fillRect(plX, plY, plaqueW, plaqueH)
+  // Antique brass beveled frame
+  ctx.fillStyle = isUrgent ? '#c94450' : '#c9983a'
+  ctx.fillRect(plX + 1, plY + 1, plaqueW - 2, plaqueH - 2)
+  // Top-left gold highlight pixel bevel
+  ctx.fillStyle = isUrgent ? '#ff9999' : '#fae08a'
+  ctx.fillRect(plX + 1, plY + 1, plaqueW - 3, 1)
+  ctx.fillRect(plX + 1, plY + 1, 1, plaqueH - 3)
+  // Bottom-right bronze shadow bevel
+  ctx.fillStyle = isUrgent ? '#6b1822' : '#6e4d1c'
+  ctx.fillRect(plX + 2, plY + plaqueH - 2, plaqueW - 3, 1)
+  ctx.fillRect(plX + plaqueW - 2, plY + 2, 1, plaqueH - 3)
+  // Recessed dark obsidian-mahogany enamel face
+  ctx.fillStyle = isUrgent ? '#360f17' : '#1f161b'
+  ctx.fillRect(plX + 2, plY + 2, plaqueW - 4, plaqueH - 4)
+
+  const urgentBlink = isUrgent && (tick % 4 < 2)
+  drawShadedNumerals(
+    ctx,
+    safeRem,
+    centerX,
+    plY + 2,
+    isUrgent ? (urgentBlink ? '#ff8a82' : '#e8545e') : '#f0c659',
+    isUrgent ? '#ffd6d2' : '#fff7cc',
+    '#0d070a',
+  )
+}
+
+/**
+ * Builds a 34x22 perspective-tilted parallelogram tarot/trap card sprite
+ * matching the exact perspective slope and 1px dithered craft of table_clean.png's playing cards.
+ */
+function getTrapCardSprite(armed: boolean, shimmerStep: number): HTMLCanvasElement {
+  const key = `tcard_${armed ? 'a' : 's'}_${shimmerStep}`
+  const cached = propSpriteCache.get(key)
+  if (cached) return cached
+
+  const w = 34
+  const h = 22
+  const [c, ctx] = makeOffscreen(w, h)
+
+  // Parallelogram corners matching ref_cards.png perspective:
+  // Top-left (10, 2) -> Top-right (31, 5)
+  // Bottom-left (2, 16) -> Bottom-right (23, 19)
+  // Parametrized by u in [0, 1] (left->right) and v in [0, 1] (top->bottom):
+  // x = 10 + 21*u - 8*v
+  // y =  2 +  3*u + 14*v
+  // Inverse (det = 21*14 - (-8)*3 = 294 + 24 = 318):
+  // u = ( 14*(x-10) + 8*(y-2)) / 318
+  // v = ( -3*(x-10) + 21*(y-2)) / 318
+
+  // 1. Soft cast marble shadow shifted (+1, +2)
+  ctx.fillStyle = 'rgba(54, 40, 28, 0.30)'
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = x - 1 - 10
+      const dy = y - 2 - 2
+      const u = (14 * dx + 8 * dy) / 318
+      const v = (-3 * dx + 21 * dy) / 318
+      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+        ctx.fillRect(x, y, 1, 1)
+      }
+    }
+  }
+
+  // 2. Rasterize card body pixel-by-pixel
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = x - 10
+      const dy = y - 2
+      const u = (14 * dx + 8 * dy) / 318
+      const v = (-3 * dx + 21 * dy) / 318
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue
+
+      const du = Math.min(u, 1 - u)
+      const dv = Math.min(v, 1 - v)
+
+      // 1px warm sepia-brown card outline
+      if (du < 0.055 || dv < 0.08) {
+        px(ctx, x, y, armed ? '#2e1b18' : '#3a2c24')
+        continue
+      }
+
+      // 1px ivory/parchment paper margin (just like ref_cards.png!)
+      if (du < 0.13 || dv < 0.17) {
+        if (armed) {
+          px(ctx, x, y, v < 0.5 ? '#f2e8d0' : '#d6c6a7')
+        } else {
+          // Singed charred corner edges on spent trap card
+          const cornerSinged = (u > 0.72 && v < 0.32) || (u < 0.25 && v > 0.72)
+          px(ctx, x, y, cornerSinged ? '#523b30' : '#cfc2a8')
+        }
+        continue
+      }
+
+      if (armed) {
+        // Ornate crimson-burgundy dithered damask back + gold frame + diamond wax seal
+        const onInnerGoldFrame =
+          (du >= 0.13 && du < 0.19) || (dv >= 0.17 && dv < 0.24)
+        const distCenter = Math.abs(u - 0.5) * 1.45 + Math.abs(v - 0.5) * 1.15
+        const isCornerPip =
+          (u < 0.28 || u > 0.72) && (v < 0.34 || v > 0.66)
+
+        if (distCenter < 0.17) {
+          // Central golden wax seal crest
+          let sealCol = distCenter < 0.08 ? '#fff4bd' : '#f0c452'
+          if (shimmerStep >= 0 && Math.abs((u + v) - shimmerStep * 0.28) < 0.18) {
+            sealCol = '#ffffff'
+          }
+          px(ctx, x, y, sealCol)
+        } else if (distCenter < 0.24) {
+          px(ctx, x, y, '#4a1219')
+        } else if (onInnerGoldFrame || isCornerPip) {
+          let goldCol = (x + y) % 2 === 0 ? '#deb048' : '#b38129'
+          if (shimmerStep >= 0 && Math.abs((u + v) - shimmerStep * 0.28) < 0.14) {
+            goldCol = '#fff4bd'
+          }
+          px(ctx, x, y, goldCol)
+        } else {
+          // Checkerboard/diamond 1px damask pattern matching ref_cards.png
+          const dither = ((x + y) & 1) === 0
+          const accent = ((x * 2 + y) % 4) === 0
+          let bgCol = dither ? '#a62c34' : '#7d1c24'
+          if (accent) bgCol = '#c44b4d'
+          if (shimmerStep >= 0 && Math.abs((u + v) - shimmerStep * 0.28) < 0.1) {
+            bgCol = '#e67c75'
+          }
+          px(ctx, x, y, bgCol)
+        }
+      } else {
+        // Flipped/triggered parchment card with scorched dark-crimson X & cracked seal
+        const d1 = Math.abs((u - 0.5) - (v - 0.5))
+        const d2 = Math.abs((u - 0.5) + (v - 0.5))
+        const inCross =
+          (d1 < 0.095 || d2 < 0.095) && Math.abs(u - 0.5) < 0.26 && Math.abs(v - 0.5) < 0.28
+        const scorchRing = Math.hypot(u - 0.5, v - 0.5) > 0.36 && ((x + y) & 1) === 0
+        if (inCross) {
+          px(ctx, x, y, d1 < 0.045 || d2 < 0.045 ? '#7a252c' : '#4a1b1f')
+        } else if (scorchRing) {
+          px(ctx, x, y, '#998972')
+        } else {
+          px(ctx, x, y, (x + y) % 3 === 0 ? '#cfc1a6' : '#dfd4bc')
+        }
+      }
+    }
+  }
+
+  propSpriteCache.set(key, c)
+  return c
+}
+
+/**
+ * Draws armed & spent perspective-tilted tarot/trap cards on the front-right-center marble.
+ */
+export function drawPixelTrapCards(
+  ctx: CanvasRenderingContext2D,
+  totalTraps: number,
+  armedTrapCount: number,
+  tick: number,
+  dx: number,
+  dy: number,
+): void {
+  if (totalTraps <= 0) return
+  const total = Math.min(4, totalTraps)
+  const armed = Math.max(0, Math.min(total, armedTrapCount))
+  const spacing = total >= 4 ? 22 : 25
+  const startX = 286 - ((total - 1) * spacing) / 2 + dx
+  const baseY = 307 + dy
+
+  for (let i = 0; i < total; i++) {
+    const isArmed = i < armed
+    const cx = Math.round(startX + i * spacing)
+    const cy = Math.round(baseY + (i % 2 === 0 ? 0 : 2))
+
+    // Periodic metallic shimmer sweep across sealed cards
+    const phase = (tick + i * 7) % 28
+    const shimmer = isArmed && phase < 7 ? phase : -1
+    const sprite = getTrapCardSprite(isArmed, shimmer)
+    ctx.drawImage(sprite, cx - 17, cy - 11)
+
+    // Delicate 1px curling ash/smoke wisp rising off spent (triggered) trap cards
+    if (!isArmed) {
+      for (let s = 0; s < 3; s++) {
+        const p = ((tick + i * 5 + s * 4) % 12) / 12
+        const sx = Math.round(cx + Math.sin(tick * 0.3 + s + i) * 2.2)
+        const sy = Math.round(cy - 4 - p * 11)
+        ctx.fillStyle = `rgba(110, 96, 86, ${((1 - p) * 0.55).toFixed(2)})`
+        ctx.fillRect(sx, sy, 1, 1)
+      }
+    }
+  }
+}
+
+/**
+ * Rasterizes a crisp 1px integer-stepped pixel ellipse outline (zero anti-aliasing)
+ * clipped to a max bounding oval so ripples never bleed outside glass walls.
+ */
+function plotClippedPixelOval(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  clipRx: number,
+  clipRy: number,
+  color: string,
+  ditherSkip = false,
+): void {
+  const steps = Math.max(20, Math.round(rx * 5))
+  ctx.fillStyle = color
+  let prevX = -9999
+  let prevY = -9999
+  for (let i = 0; i < steps; i++) {
+    const ang = (i / steps) * Math.PI * 2
+    const x = Math.round(cx + Math.cos(ang) * rx)
+    const y = Math.round(cy + Math.sin(ang) * ry)
+    if (x === prevX && y === prevY) continue
+    prevX = x
+    prevY = y
+    if (ditherSkip && ((x + y) & 1) === 1) continue
+    const nx = (x - cx) / clipRx
+    const ny = (y - cy) / clipRy
+    if (nx * nx + ny * ny <= 1.0) {
+      ctx.fillRect(x, y, 1, 1)
+    }
+  }
+}
+
+/**
+ * Draws crisp 1px pixel-art meniscus ripples, shimmering ice glints, and micro amber droplets
+ * inside the whiskey and mint tea glasses matching table_clean.png's exact liquid palette.
+ */
+export function drawPixelGlassRipples(
+  ctx: CanvasRenderingContext2D,
+  tension: 0 | 1 | 2 | 3,
+  tick: number,
+  dxTbl: number,
+  dyTbl: number,
+): void {
+  if (tension === 0) return
+
+  // Exact liquid meniscus centers aligned to tblLayer drawn at y = 12 + dyTbl
+  const whiskeyX = 126 + dxTbl
+  const whiskeyY = 216 + dyTbl
+  const teaX = 77 + dxTbl
+  const teaY = 221 + dyTbl
+
+  if (tension === 1) {
+    // Gentle single expanding amber-cream meniscus ripple on whiskey
+    const p = (tick % 10) / 10
+    plotClippedPixelOval(
+      ctx,
+      whiskeyX,
+      whiskeyY,
+      4 + p * 8,
+      1.3 + p * 2.1,
+      13.5,
+      3.8,
+      p < 0.5 ? '#fae0a0' : '#d69745',
+      p > 0.65,
+    )
+    return
+  }
+
+  if (tension === 2) {
+    // Dual concentric warm-amber ripples on whiskey + subtle mint-tea vibration + ice glint
+    const p1 = (tick % 8) / 8
+    const p2 = ((tick + 4) % 8) / 8
+    plotClippedPixelOval(ctx, whiskeyX, whiskeyY, 3 + p1 * 10, 1.1 + p1 * 2.6, 13.5, 3.8, '#fff2c4')
+    plotClippedPixelOval(
+      ctx,
+      whiskeyX,
+      whiskeyY,
+      3 + p2 * 10,
+      1.1 + p2 * 2.6,
+      13.5,
+      3.8,
+      '#e3a64b',
+      true,
+    )
+    plotClippedPixelOval(ctx, teaX, teaY, 2.5 + p1 * 5.5, 1.0 + p1 * 1.6, 8.5, 2.8, '#ebffd4', true)
+
+    // 1px trembling specular glints on the whiskey ice cubes
+    const jitter = (tick & 1) === 0 ? 0 : 1
+    px(ctx, whiskeyX - 6 + jitter, whiskeyY - 3, '#ffffff')
+    px(ctx, whiskeyX + 4 - jitter, whiskeyY - 4, '#fff8db')
+    return
+  }
+
+  // tension === 3: intense trembling ripples on both glasses + rim shimmer + tiny outlined amber droplets
+  const p1 = (tick % 5) / 5
+  const p2 = ((tick + 2) % 5) / 5
+  plotClippedPixelOval(ctx, whiskeyX, whiskeyY, 2.5 + p1 * 11, 1.1 + p1 * 2.8, 13.5, 4.0, '#fff7d6')
+  plotClippedPixelOval(ctx, whiskeyX, whiskeyY, 2.5 + p2 * 11, 1.1 + p2 * 2.8, 13.5, 4.0, '#ebaa44')
+  plotClippedPixelOval(ctx, teaX, teaY, 2 + p1 * 6.5, 0.9 + p1 * 1.9, 8.5, 2.9, '#f2ffd9')
+  plotClippedPixelOval(ctx, teaX, teaY, 2 + p2 * 6.5, 0.9 + p2 * 1.9, 8.5, 2.9, '#c7b863', true)
+
+  // Trembling ice-cube sparkle & meniscus crest flicker
+  const jx = (tick & 1) === 0 ? -1 : 1
+  px(ctx, whiskeyX - 6 + jx, whiskeyY - 3, '#ffffff')
+  px(ctx, whiskeyX - 5 + jx, whiskeyY - 3, '#fff0ba')
+  px(ctx, whiskeyX + 5 - jx, whiskeyY - 5, '#ffffff')
+  px(ctx, teaX - 2 + jx, teaY - 1, '#f7ffe6')
+
+  // 2 tiny 1px-outlined amber whiskey droplets popping subtly above the glass rim
+  const drops = [
+    { ox: -7, dir: -1, peak: 7, phase: 0 },
+    { ox: 6, dir: 1, peak: 8, phase: 3 },
+  ]
+  for (const d of drops) {
+    const dp = ((tick + d.phase) % 7) / 7
+    const arc = 4 * dp * (1 - dp)
+    const pxX = Math.round(whiskeyX + d.ox + d.dir * dp * 3)
+    const pxY = Math.round(whiskeyY - 11 - arc * d.peak)
+    // Crisp sepia micro-outline + amber core + white glint
+    ctx.fillStyle = '#47220a'
+    ctx.fillRect(pxX - 1, pxY, 3, 2)
+    ctx.fillRect(pxX, pxY - 1, 1, 4)
+    px(ctx, pxX, pxY, '#fff3c4')
+    px(ctx, pxX, pxY + 1, '#e69b38')
+  }
+}
+
+/**
+ * Draws a delicate 1px-stepped curling pixel vapor wisp rising from the mint tea glass.
+ */
+export function drawPixelMintSteam(
+  ctx: CanvasRenderingContext2D,
+  tick: number,
+  dxTbl: number,
+  dyTbl: number,
+): void {
+  const baseX = 80 + dxTbl
+  const baseY = 196 + dyTbl
+  for (let strand = 0; strand < 2; strand++) {
+    const offX = strand === 0 ? -3 : 4
+    const len = strand === 0 ? 22 : 16
+    for (let i = 0; i < len; i++) {
+      const u = i / len
+      const sway = Math.sin(tick * 0.24 + i * 0.32 + strand * 2.2) * (1.2 + u * 2.4)
+      const sx = Math.round(baseX + offX + sway)
+      const sy = Math.round(baseY - i * 1.8)
+      // Dither fade as steam rises
+      if (u > 0.55 && ((i + tick + strand) & 1) === 1) continue
+      if (u > 0.8 && ((i + tick) % 3) !== 0) continue
+      const alpha = (1 - u * 0.82) * (strand === 0 ? 0.52 : 0.36)
+      ctx.fillStyle = `rgba(255, 250, 232, ${alpha.toFixed(2)})`
+      ctx.fillRect(sx, sy, 1, 1)
+      if (i % 4 === 0 && u < 0.5) {
+        ctx.fillStyle = `rgba(255, 250, 232, ${(alpha * 0.55).toFixed(2)})`
+        ctx.fillRect(sx + 1, sy, 1, 1)
+      }
+    }
+  }
+}
+
+/**
+ * Draws a crisp 1990s CPS-2 / PC-98 style 1px-stepped jagged pixel-art menacing aura
+ * hugging Valenti's shoulders (uses checkerboard dithering instead of muddy alpha blocks).
+ */
+export function drawPixelTensionAura(
+  ctx: CanvasRenderingContext2D,
+  tension: 0 | 1 | 2 | 3,
+  borderHex: string,
+  dangerHex: string,
+  tick: number,
+  dxChar: number,
+  dyChar: number,
+): void {
+  if (tension < 2) return
+
+  const cx = 240 + dxChar
+  const baseY = 208 + dyChar
+  const isMax = tension === 3
+  const primary = isMax ? dangerHex : borderHex
+  const accent = isMax ? borderHex : '#fff3bd'
+
+  // Stepped jagged pixel flame tongues hugging shoulders & collar
+  const tongues = isMax
+    ? [
+        { ox: -70, h: 64, w: 11, phase: 0.2 },
+        { ox: -54, h: 98, w: 14, phase: 1.4 },
+        { ox: -36, h: 126, w: 13, phase: 2.5 },
+        { ox: -16, h: 148, w: 14, phase: 0.9 },
+        { ox: 16, h: 148, w: 14, phase: 2.1 },
+        { ox: 36, h: 126, w: 13, phase: 0.5 },
+        { ox: 54, h: 98, w: 14, phase: 1.8 },
+        { ox: 70, h: 64, w: 11, phase: 2.9 },
+      ]
+    : [
+        { ox: -60, h: 48, w: 9, phase: 0.3 },
+        { ox: -40, h: 76, w: 12, phase: 1.6 },
+        { ox: -18, h: 94, w: 11, phase: 2.7 },
+        { ox: 18, h: 94, w: 11, phase: 1.0 },
+        { ox: 40, h: 76, w: 12, phase: 2.2 },
+        { ox: 60, h: 48, w: 9, phase: 0.7 },
+      ]
+
+  for (const t of tongues) {
+    const wave = Math.sin(tick * (isMax ? 0.65 : 0.42) + t.phase)
+    const tipH = Math.round(t.h + wave * (isMax ? 9 : 5))
+    for (let dy = 0; dy < tipH; dy += 2) {
+      const u = dy / tipH
+      // Taper cleanly to a 1px sharp tip
+      const halfW = Math.max(0, Math.round((t.w * 0.5) * Math.pow(1 - u, 0.85)))
+      const sway = Math.round(Math.sin(tick * 0.55 + t.phase - u * 4.4) * (u * (isMax ? 6 : 3.5)))
+      const xCenter = Math.round(cx + t.ox + sway)
+      const yRow = Math.round(baseY - dy)
+
+      // Outer 1px dithered dark-ink aura contour
+      if (((yRow + tick) & 1) === 0 || u < 0.7) {
+        ctx.fillStyle = '#0b0612'
+        ctx.fillRect(xCenter - halfW - 2, yRow, 1, 2)
+        ctx.fillRect(xCenter + halfW + 2, yRow, 1, 2)
+      }
+
+      // Colored flame rim (1px-stepped, Bayer-dithered near tips)
+      for (let x = xCenter - halfW - 1; x <= xCenter + halfW + 1; x++) {
+        const edgeDist = Math.min(x - (xCenter - halfW - 1), (xCenter + halfW + 1) - x)
+        if (u > 0.72 && ((x + yRow) & 1) === 1) continue
+        if (edgeDist === 0) {
+          ctx.fillStyle = '#0b0612'
+        } else if (edgeDist === 1) {
+          ctx.fillStyle = u > 0.45 && ((x + yRow) & 1) === 0 ? accent : primary
+        } else if (edgeDist === 2 && isMax) {
+          ctx.fillStyle = ((x + yRow) & 1) === 0 ? primary : '#160921'
+        } else {
+          // Hollow dark menace core
+          if (((x + yRow) & 1) === 0) {
+            ctx.fillStyle = '#12071c'
+          } else {
+            continue
+          }
+        }
+        ctx.fillRect(x, yRow, 1, 2)
+      }
+    }
+  }
+
+  // Crisp 1px-outlined rising pixel sparks
+  const sparks = isMax ? 8 : 3
+  for (let i = 0; i < sparks; i++) {
+    const p = ((tick + i * 3) % 12) / 12
+    const side = i % 2 === 0 ? -1 : 1
+    const ex = Math.round(cx + side * (30 + (i * 19) % 44) + Math.sin(tick * 0.4 + i) * 3)
+    const ey = Math.round(baseY - 26 - p * (isMax ? 136 : 86))
+    ctx.fillStyle = '#0b0612'
+    ctx.fillRect(ex - 1, ey - 1, 3, 4)
+    ctx.fillStyle = i % 2 === 0 ? accent : primary
+    ctx.fillRect(ex, ey, 1, 2)
+  }
+}
