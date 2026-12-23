@@ -87,6 +87,9 @@ def main():
             # Initial calm (Palette A)
             init_dealer = page.evaluate("window.__mastermind.dealer()")
             assert init_dealer["mood"] == "calm", f"Expected calm, got {init_dealer['mood']}"
+            assert page.locator("#secret-row").is_hidden(), "#secret-row should be hidden during active play!"
+            coin_btn_text = (page.locator("#color-palette").text_content() or "").strip()
+            assert coin_btn_text == "", f"Medal buttons should have no text labels, got: {coin_btn_text!r}"
             page.screenshot(path=os.path.join(SHOTS, "v7_pc_clean_A.png"))
 
             # Verify no raw emojis or removed assist labels in main UI

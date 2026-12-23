@@ -166,6 +166,7 @@ label,
 .play-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 8px;
   flex: 1;
   min-height: 0;
@@ -757,46 +758,35 @@ label,
 }
 
 .color-palette {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-
-@media (min-width: 480px) {
-  .color-palette {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
 }
 
 .color-btn {
   appearance: none;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 4px 6px;
+  width: 46px;
+  height: 46px;
+  padding: 4px;
   background: var(--ui-panel-alt);
   border: 2px solid var(--ink);
   box-shadow:
     inset 0 0 0 1px var(--ui-border-dim),
     2px 2px 0 rgba(0, 0, 0, 0.72);
-  color: var(--ui-text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 900;
   cursor: pointer;
-  min-width: 0;
-}
-
-.color-btn .coin-img {
-  width: 30px;
-  height: 30px;
   flex-shrink: 0;
 }
 
-.color-btn-label {
-  white-space: nowrap;
-  font-size: 11px;
+.color-btn .coin-img {
+  width: 36px;
+  height: 36px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .color-btn:hover:not(:disabled) {

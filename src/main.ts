@@ -401,7 +401,10 @@ function renderTrapAlert(state: GameState): void {
 }
 
 function renderSecretBar(state: GameState): void {
-  if (state.role === 'maker' && state.phase === 'setup') {
+  if (
+    (state.role === 'maker' && state.phase === 'setup') ||
+    (state.role === 'breaker' && state.status === 'playing')
+  ) {
     secretRowEl.hidden = true
     return
   }
@@ -628,13 +631,10 @@ function createCoinButton(
   else if (options.dupBlocked) btn.classList.add('is-used-dup-blocked')
   if (options.trapSelected) btn.classList.add('is-trap-selected')
   btn.disabled = options.disabled === true
+  btn.title = options.label
+  btn.setAttribute('aria-label', options.label)
 
   btn.appendChild(createCoinImage(colorId, { locked: options.locked }))
-
-  const lbl = document.createElement('span')
-  lbl.className = 'color-btn-label'
-  lbl.textContent = options.label
-  btn.appendChild(lbl)
 
   btn.addEventListener('click', options.onClick)
   return btn
