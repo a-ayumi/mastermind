@@ -10,9 +10,9 @@ os.makedirs(SHOTS, exist_ok=True)
 
 
 def wait_for_stage_preload(page):
-    # 2 (bg, table) + 11 (valenti) + 6 (aurelius) + 6 (kain) = 25 sprites
+    # 2 (bg, table) + 3 (indoor NPCs) + 11 (valenti) + 6 (aurelius) + 6 (kain) = 28 sprites
     page.wait_for_function(
-        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 25 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 28 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
         timeout=12000,
     )
 

@@ -432,6 +432,9 @@ export class StageRenderer {
     const manifest: Array<{ key: string; src: string }> = [
       { key: 'bg', src: './assets/stage/bg_ruined.png' },
       { key: 'table', src: './assets/stage/table_448.png' },
+      { key: 'npc_bartender', src: './assets/stage/npc_bartender.png' },
+      { key: 'npc_cheat_kid', src: './assets/stage/npc_cheat_kid.png' },
+      { key: 'npc_spectator', src: './assets/stage/npc_spectator.png' },
     ]
     for (const dealerId of DEALER_IDS) {
       for (const mood of DEALER_PROFILES[dealerId].availableMoods) {
@@ -496,7 +499,48 @@ export class StageRenderer {
     ctx.drawImage(img, 0, 0)
 
     const pal = getStagePalette(paletteId)
-    if (pal.swap) {
+    const isNpc = layerKey.startsWith('npc_')
+    const isDealer = layerKey !== 'bg' && layerKey !== 'table' && !isNpc
+
+    if (!pal.swap && (isDealer || isNpc)) {
+      // Subtle warm Cairo daylight harmony so characters & indoor NPCs blend naturally into bg_ruined.png
+      const imgData = ctx.getImageData(0, 0, cw, ch)
+      const d = imgData.data
+      const tintR = 236
+      const tintG = 212
+      const tintB = 172
+      const amt = isNpc ? 0.16 : 0.08
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue
+        const r = d[i]!
+        const g = d[i + 1]!
+        const b = d[i + 2]!
+        if (r < 30 && g < 30 && b < 30) continue
+        d[i] = Math.round(r * (1 - amt) + tintR * amt)
+        d[i + 1] = Math.round(g * (1 - amt) + tintG * amt)
+        d[i + 2] = Math.round(b * (1 - amt) + tintB * amt)
+      }
+      ctx.putImageData(imgData, 0, 0)
+    } else if (pal.swap && isNpc) {
+      // Harmonize indoor NPCs with active JoJo background palette (subtle depth tint)
+      const imgData = ctx.getImageData(0, 0, cw, ch)
+      const d = imgData.data
+      const [bh, bs, bv] = pal.swap.bg.bar
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue
+        const r = d[i]!
+        const g = d[i + 1]!
+        const b = d[i + 2]!
+        const [, s, v] = rgbToHsv(r, g, b)
+        if (v < 0.14) continue
+        const [nr, ng, nb] = hsvToRgb(bh, Math.min(1, s * 0.45 + bs * 0.55), Math.min(1, v * Math.max(0.85, bv)))
+        const m = 0.48
+        d[i] = Math.round(r * (1 - m) + nr * m)
+        d[i + 1] = Math.round(g * (1 - m) + ng * m)
+        d[i + 2] = Math.round(b * (1 - m) + nb * m)
+      }
+      ctx.putImageData(imgData, 0, 0)
+    } else if (pal.swap) {
       const imgData = ctx.getImageData(0, 0, cw, ch)
       const d = imgData.data
 
@@ -720,11 +764,11 @@ export class StageRenderer {
     const frontCount = count - backCount
     const cols = Math.max(backCount, frontCount)
 
-    const rx = cols >= 5 ? 21.5 : cols === 4 ? 25.0 : 29.5
-    const ry = cols >= 5 ? 13.0 : cols === 4 ? 15.2 : 18.0
-    const stepX = cols >= 5 ? 52 : cols === 4 ? 64 : 80
-    const backY = 308
-    const frontY = 366
+    const rx = cols >= 5 ? 20.5 : cols === 4 ? 23.5 : 27.0
+    const ry = cols >= 5 ? 12.2 : cols === 4 ? 14.0 : 16.0
+    const stepX = cols >= 5 ? 49 : cols === 4 ? 60 : 74
+    const backY = 316
+    const frontY = 370
 
     const spots: BankMedallionSpot[] = []
     for (let i = 0; i < count; i++) {
@@ -849,11 +893,11 @@ export class StageRenderer {
    * Computes center (x, y) for a given wager slot index on the marble table.
    */
   private getWagerSlotPos(len: number, idx: number, dx: number, dy: number): [number, number] {
-    const spacing = len >= 6 ? 40 : len === 5 ? 46 : 54
+    const spacing = len >= 6 ? 34 : len === 5 ? 40 : 46
     const totalW = (len - 1) * spacing
-    const centerX = 256
+    const centerX = 248
     const startX = centerX - totalW / 2
-    const baseY = 236
+    const baseY = 254
     const cx = startX + idx * spacing + dx
     const cy = baseY + (idx === 0 || idx === len - 1 ? -1 : 1) + dy
     return [cx, cy]
@@ -916,10 +960,10 @@ export class StageRenderer {
         .map((h) => h.value),
     )
 
-    const rx = len >= 6 ? 17.0 : len === 5 ? 19.2 : 22.0
-    const ry = len >= 6 ? 10.2 : len === 5 ? 11.4 : 13.0
-    const centerX = 256
-    const baseY = 236
+    const rx = len >= 6 ? 15.0 : len === 5 ? 16.8 : 18.5
+    const ry = len >= 6 ? 8.8 : len === 5 ? 9.8 : 10.8
+    const centerX = 248
+    const baseY = 254
 
     for (let i = 0; i < len; i++) {
       const cid = slots[i] ?? null
@@ -1127,15 +1171,15 @@ export class StageRenderer {
     const pal = getStagePalette(paletteId)
     const animTick = Math.floor(this.tick / 2)
 
-    const idleX = Math.sin(this.tick * 0.04) * 0.25
-    const idleY = Math.cos(this.tick * 0.03) * 0.18
+    const idleX = Math.sin(this.tick * 0.04) * 0.06
+    const idleY = Math.cos(this.tick * 0.03) * 0.04
     const targetX = parallaxEnabled ? this.pointerX + idleX : 0
     const targetY = parallaxEnabled ? this.pointerY + idleY : 0
-    this.smoothX += (targetX - this.smoothX) * 0.14
-    this.smoothY += (targetY - this.smoothY) * 0.14
+    this.smoothX += (targetX - this.smoothX) * 0.12
+    this.smoothY += (targetY - this.smoothY) * 0.12
 
-    const dxBg = Math.round(-this.smoothX * 6)
-    const dyBg = Math.round(-this.smoothY * 3)
+    const dxBg = Math.round(-this.smoothX * 3)
+    const dyBg = Math.round(-this.smoothY * 1.5)
     const trembleAmp =
       activeMood === 'unhinged' || activeMood === 'meltdown' || activeMood === 'breakdown'
         ? 2
@@ -1146,7 +1190,7 @@ export class StageRenderer {
       trembleAmp > 0 && (animTick & 1) === 1 ? (animTick & 2 ? trembleAmp : -trembleAmp) : 0
     const trembleY = trembleAmp >= 2 && (animTick % 3 === 0) ? 1 : 0
 
-    // Living Valenti breathing & reactive action motions (nod / lunge / recoil / collapse)
+    // Living dealer breathing & reactive action motions (nod / lunge / recoil / collapse)
     const breathSpeed = reaction.tension >= 2 ? 0.18 : 0.09
     const breathY =
       activeMood === 'utter_defeat'
@@ -1176,10 +1220,10 @@ export class StageRenderer {
       actionY = 7
     }
 
-    const dxChar = Math.round(this.smoothX * 2) + trembleX
-    const dyChar = Math.round(this.smoothY * 1.5) + trembleY + breathY + actionY
-    const dxTbl = Math.round(this.smoothX * 8) + tableShakeX
-    const dyTbl = Math.round(this.smoothY * 4)
+    const dxChar = Math.round(this.smoothX * 1.2) + trembleX
+    const dyChar = Math.round(this.smoothY * 0.8) + trembleY + breathY + actionY
+    const dxTbl = Math.round(this.smoothX * 1.0) + tableShakeX
+    const dyTbl = Math.round(this.smoothY * 0.4)
 
     const bgLayer = this.getSwappedLayer('bg', paletteId)
     const charSpriteKey = resolveDealerSpriteKey(reaction.dealerId, activeMood)
@@ -1192,11 +1236,32 @@ export class StageRenderer {
     this.ctx.fillRect(0, 0, STAGE_W, STAGE_H)
 
     if (bgLayer) {
-      this.ctx.drawImage(bgLayer, dxBg - 8, dyBg - 4, STAGE_W + 16, 368)
+      this.ctx.drawImage(bgLayer, dxBg - 6, dyBg - 3, STAGE_W + 12, 366)
     }
 
-    // Living Cairo background life (desert falcon, birds, Part 3-inspired walkers, spotted dog, child, tavern drunkard)
+    // Living Cairo background life (desert falcon, birds, Part 3-inspired walkers, spotted dog, child)
     drawCairoBackgroundLife(this.ctx, animTick, dxBg, dyBg)
+
+    // Indoor Cairo tavern NPCs in matching CPS-2 dealer art style (behind the main dealer)
+    const npcBartender = this.getSwappedLayer('npc_bartender', paletteId)
+    const npcSpectator = this.getSwappedLayer('npc_spectator', paletteId)
+    const npcCheatKid = this.getSwappedLayer('npc_cheat_kid', paletteId)
+    const npcDx = Math.round(this.smoothX * 0.4)
+    const npcDy = Math.round(this.smoothY * 0.3)
+
+    if (npcBartender) {
+      const bartBob = Math.round(Math.sin(this.tick * 0.07) * 1.0)
+      this.ctx.drawImage(npcBartender, 372 + npcDx, 118 + npcDy + bartBob, 102, 102)
+    }
+    if (npcSpectator) {
+      const specBob = Math.round(Math.sin(this.tick * 0.06 + 1.4) * 1.0)
+      this.ctx.drawImage(npcSpectator, 304 + npcDx, 126 + npcDy + specBob, 104, 104)
+    }
+    if (npcCheatKid) {
+      const kidBob = Math.round(Math.sin(this.tick * 0.1 + 0.7) * 1.2)
+      const trapPop = this.trapSeq ? -4 : 0
+      this.ctx.drawImage(npcCheatKid, 28 + npcDx, 128 + npcDy + kidBob + trapPop, 98, 98)
+    }
 
     // High-craft 1px CPS-2 pixel tension aura behind dealer's shoulders
     drawPixelTensionAura(
@@ -1210,14 +1275,16 @@ export class StageRenderer {
     )
 
     if (charLayer) {
-      const cw = Math.round(charLayer.width * actionScale)
-      const ch = Math.round(charLayer.height * actionScale)
-      const cx = Math.round(128 + dxChar - (cw - charLayer.width) / 2)
-      const cy = Math.round(22 + dyChar - (ch - charLayer.height) * 0.45)
+      // Larger, commanding dealer presence (1.16x) integrated cleanly behind the marble table
+      const baseScale = 1.16
+      const cw = Math.round(charLayer.width * baseScale * actionScale)
+      const ch = Math.round(charLayer.height * baseScale * actionScale)
+      const cx = Math.round(240 + dxChar - cw / 2)
+      const cy = Math.round(-6 + dyChar - (ch - charLayer.height * baseScale) * 0.45)
       this.ctx.drawImage(charLayer, cx, cy, cw, ch)
     }
     if (tblLayer) {
-      this.ctx.drawImage(tblLayer, dxTbl - 10, dyTbl, STAGE_W + 20, STAGE_H)
+      this.ctx.drawImage(tblLayer, dxTbl - 6, dyTbl, STAGE_W + 12, STAGE_H)
     }
 
     // High-craft 1px pixel-art glass meniscus ripples & ice glints
