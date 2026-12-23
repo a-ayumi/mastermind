@@ -12,6 +12,7 @@ import {
   rgbToHsv,
 } from './jojoPalettes.ts'
 import type { StagePaletteId } from './jojoPalettes.ts'
+import { drawCairoBackgroundLife } from './cairoLifePx.ts'
 import { drawTableMedallion } from './medallions.ts'
 import type { CoinFaceStyle } from './medallions.ts'
 import {
@@ -430,7 +431,7 @@ export class StageRenderer {
   private startPreload(): void {
     const manifest: Array<{ key: string; src: string }> = [
       { key: 'bg', src: './assets/stage/bg_ruined.png' },
-      { key: 'table', src: './assets/stage/table_clean.png' },
+      { key: 'table', src: './assets/stage/table_448.png' },
     ]
     for (const dealerId of DEALER_IDS) {
       for (const mood of DEALER_PROFILES[dealerId].availableMoods) {
@@ -1194,6 +1195,9 @@ export class StageRenderer {
       this.ctx.drawImage(bgLayer, dxBg - 8, dyBg - 4, STAGE_W + 16, 368)
     }
 
+    // Living Cairo background life (desert falcon, birds, Part 3-inspired walkers, spotted dog, child, tavern drunkard)
+    drawCairoBackgroundLife(this.ctx, animTick, dxBg, dyBg)
+
     // High-craft 1px CPS-2 pixel tension aura behind dealer's shoulders
     drawPixelTensionAura(
       this.ctx,
@@ -1213,24 +1217,7 @@ export class StageRenderer {
       this.ctx.drawImage(charLayer, cx, cy, cw, ch)
     }
     if (tblLayer) {
-      // Seamless 3-slice vertical expansion of table_clean.png (360 -> 448):
-      // 1) Top 0..324 (glasses, tray, full notepad & pencil, cards, upper marble) 1:1
-      const tw = tblLayer.width
-      const th = tblLayer.height
-      const topH = 324
-      const rimH = 36
-      const dstX = dxTbl - 10
-      const dstW = STAGE_W + 20
-      const topDstY = 12 + dyTbl
-      const rimDstY = STAGE_H - rimH + dyTbl
-      // 2) Clean lower marble surface filled from pure center marble swatch (no notepad/pencil streaks)
-      const midDstY = topDstY + topH - 4
-      const midDstH = Math.max(1, rimDstY - midDstY + 4)
-      this.ctx.drawImage(tblLayer, 190, 298, 160, 12, dstX, midDstY, dstW, midDstH)
-      // Draw top 1:1 over the seam edge so notepad/pencil sit cleanly on top
-      this.ctx.drawImage(tblLayer, 0, 0, tw, topH, dstX, topDstY, dstW, topH)
-      // 3) Original curved brass tabletop front rim anchored cleanly at bottom
-      this.ctx.drawImage(tblLayer, 0, th - rimH, tw, rimH, dstX, rimDstY, dstW, rimH + 4)
+      this.ctx.drawImage(tblLayer, dxTbl - 10, dyTbl, STAGE_W + 20, STAGE_H)
     }
 
     // High-craft 1px pixel-art glass meniscus ripples & ice glints
