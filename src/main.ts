@@ -476,6 +476,15 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
   toggleCrtEl.checked = visualPrefs.crt
 
   dealerStageEl.dataset.mood = reaction.mood
+  const stageLabelByDealer: Record<string, string> = {
+    valenti: 'カイロ・バー賭卓とヴァレンティ',
+    aurelius: 'VHSデッキのトゥーン・ワールドとアウレリウス',
+    kain: '無人のカードショップとカイン',
+  }
+  dealerStageEl.setAttribute(
+    'aria-label',
+    stageLabelByDealer[reaction.dealerId] ?? stageLabelByDealer.valenti!,
+  )
   dealerNameLabelEl.textContent = reaction.dealerName
   dealerMoodTagEl.textContent = forcedMood !== null ? `試見:${reaction.moodLabel}` : reaction.moodLabel
   dealerRoleLabelEl.textContent =

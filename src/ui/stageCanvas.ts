@@ -5,7 +5,7 @@ import {
   getDealerSpriteUrl,
   resolveDealerSpriteKey,
 } from './dealer.ts'
-import type { DealerMood, DealerReaction } from './dealer.ts'
+import type { DealerId, DealerMood, DealerReaction } from './dealer.ts'
 import {
   getStagePalette,
   hsvToRgb,
@@ -13,6 +13,14 @@ import {
 } from './jojoPalettes.ts'
 import type { StagePaletteId } from './jojoPalettes.ts'
 import { drawCairoBackgroundLife } from './cairoLifePx.ts'
+import {
+  CRT_SCREEN_RECT,
+  clipRoundedRect,
+  drawCardShopAmbience,
+  drawToonWorldAmbience,
+  drawVcrDeckLeds,
+  drawVhsScreenFx,
+} from './dealerStagesPx.ts'
 import { drawTableMedallion } from './medallions.ts'
 import type { CoinFaceStyle } from './medallions.ts'
 import {
@@ -75,7 +83,13 @@ export interface StageInteractiveLayout {
 }
 
 type CharActionKind = 'nod' | 'lunge' | 'recoil' | 'collapse'
-type IndoorNpcId = 'kid' | 'spectator' | 'bartender'
+type IndoorNpcId =
+  | 'kid'
+  | 'spectator'
+  | 'bartender'
+  | 'toon_dragon'
+  | 'toon_jester'
+  | 'toon_cyclops'
 type HoverTarget =
   | { kind: 'color'; colorId: ColorId }
   | { kind: 'slot'; slotIndex: number }
@@ -105,6 +119,8 @@ export class StageRenderer {
   private pressedColorId: ColorId | null = null
   private pressFlashTicks = 0
 
+  private lastDealerId: DealerId | null = null
+  private lastForcedMood: DealerMood | null = null
   private lastPaletteId: StagePaletteId | null = null
   private lastGameWon = false
   private lastHistoryLen = 0
@@ -120,6 +136,7 @@ export class StageRenderer {
   private pinRevealFx: { tick: number; duration: number } | null = null
   private trapSeq: { event: TriggeredTrapEvent; tick: number; duration: number } | null = null
   private npcTapBubble: { npcId: IndoorNpcId; text: string; ticksLeft: number } | null = null
+  private npcTapJump: { npcId: IndoorNpcId; ticksLeft: number } | null = null
   private npcTapCounter = 0
 
   private snapshot: StageSnapshot | null = null
@@ -226,9 +243,22 @@ export class StageRenderer {
       this.coinDropFx = null
       this.charAction = null
       this.npcTapBubble = null
+      this.npcTapJump = null
+    }
+
+    if (this.lastDealerId !== null && this.lastDealerId !== next.reaction.dealerId) {
+      this.npcTapBubble = null
+      this.npcTapJump = null
+      this.trapSeq = null
+      this.charAction = null
+    }
+    if (this.lastForcedMood !== next.forcedMood) {
+      this.npcTapBubble = null
     }
 
     this.snapshot = next
+    this.lastDealerId = next.reaction.dealerId
+    this.lastForcedMood = next.forcedMood
     this.lastPaletteId = next.paletteId
     this.lastGameWon = isWon
     this.lastHistoryLen = gs.history.length
@@ -299,6 +329,12 @@ export class StageRenderer {
       this.npcTapBubble.ticksLeft -= 1
       if (this.npcTapBubble.ticksLeft <= 0) {
         this.npcTapBubble = null
+      }
+    }
+    if (this.npcTapJump) {
+      this.npcTapJump.ticksLeft -= 1
+      if (this.npcTapJump.ticksLeft <= 0) {
+        this.npcTapJump = null
       }
     }
   }
@@ -389,7 +425,20 @@ export class StageRenderer {
     return 'calm'
   }
 
-  private hitTestNpc(cx: number, cy: number): HoverTarget {
+  private hitTestNpc(cx: number, cy: number, dealerId: DealerId): HoverTarget {
+    if (dealerId === 'kain') return null
+    if (dealerId === 'aurelius') {
+      if (cx >= 46 && cx <= 134 && cy >= 112 && cy <= 204) {
+        return { kind: 'npc', npcId: 'toon_dragon' }
+      }
+      if (cx >= 304 && cx <= 386 && cy >= 120 && cy <= 204) {
+        return { kind: 'npc', npcId: 'toon_jester' }
+      }
+      if (cx >= 362 && cx <= 442 && cy >= 114 && cy <= 204) {
+        return { kind: 'npc', npcId: 'toon_cyclops' }
+      }
+      return null
+    }
     if (cx >= 36 && cx <= 116 && cy >= 132 && cy <= 216) {
       return { kind: 'npc', npcId: 'kid' }
     }
@@ -418,6 +467,21 @@ export class StageRenderer {
         calm: ['ミントティーでも？', '焦らずじっくり読みな'],
         smug: ['今夜の卓は荒れるぞ', '旦那の仕掛けに気をつけな'],
         shock: ['大した度胸だ…', 'こいつは伝説になるな'],
+      },
+      toon_dragon: {
+        calm: ['ヒャッハー！', 'あそぼーよ！'],
+        smug: ['ひっかかったー！', 'ドッキリ大成功〜♪'],
+        shock: ['ギョエーーッ!!', 'ページが破れるぅ！'],
+      },
+      toon_jester: {
+        calm: ['ボクの出番？', 'サプライズだヨ！'],
+        smug: ['ゲラゲラ！', 'ドッキリ大成功〜♪'],
+        shock: ['バネが伸びるぅ!!', 'た、たすけて〜！'],
+      },
+      toon_cyclops: {
+        calm: ['あそぼーよ！', 'オイラも見守るゾ！'],
+        smug: ['ひっかかったー！', 'お見通しダネ！'],
+        shock: ['カブトが飛んだ!!', 'た、たすけて〜！'],
       },
     }
     const pool = lines[npcId][mood]
@@ -474,8 +538,8 @@ export class StageRenderer {
       }
     }
 
-    // 4. Indoor Cairo tavern NPCs (lowest priority so gameplay taps always win)
-    return this.hitTestNpc(cx, cy)
+    // 4. Indoor background cast (lowest priority so gameplay taps always win)
+    return this.hitTestNpc(cx, cy, this.snapshot.reaction.dealerId)
   }
 
   public clickAtCanvas(cx: number, cy: number): boolean {
@@ -491,6 +555,7 @@ export class StageRenderer {
         text: this.pickNpcTapLine(hit.npcId, npcMood),
         ticksLeft: 56,
       }
+      this.npcTapJump = { npcId: hit.npcId, ticksLeft: 14 }
       this.draw()
       return true
     }
@@ -524,6 +589,9 @@ export class StageRenderer {
     const manifest: Array<{ key: string; src: string }> = [
       { key: 'bg', src: './assets/stage/bg_ruined.png' },
       { key: 'table', src: './assets/stage/table_448.png' },
+      { key: 'bg_aurelius_toon', src: './assets/stage/bg_aurelius_toon.png' },
+      { key: 'overlay_vhs_tv', src: './assets/stage/overlay_vhs_tv.png' },
+      { key: 'bg_kain_cardshop', src: './assets/stage/bg_kain_cardshop.png' },
       { key: 'npc_bartender', src: './assets/stage/npc_bartender.png' },
       { key: 'npc_bartender_smug', src: './assets/stage/npc_bartender_smug.png' },
       { key: 'npc_cheat_kid', src: './assets/stage/npc_cheat_kid.png' },
@@ -531,6 +599,15 @@ export class StageRenderer {
       { key: 'npc_cheat_kid_shock', src: './assets/stage/npc_cheat_kid_shock.png' },
       { key: 'npc_spectator', src: './assets/stage/npc_spectator.png' },
       { key: 'npc_spectator_smug', src: './assets/stage/npc_spectator_smug.png' },
+      { key: 'npc_toon_dragon_calm', src: './assets/stage/npc_toon_dragon_calm.png' },
+      { key: 'npc_toon_dragon_smug', src: './assets/stage/npc_toon_dragon_smug.png' },
+      { key: 'npc_toon_dragon_shock', src: './assets/stage/npc_toon_dragon_shock.png' },
+      { key: 'npc_toon_jester_calm', src: './assets/stage/npc_toon_jester_calm.png' },
+      { key: 'npc_toon_jester_smug', src: './assets/stage/npc_toon_jester_smug.png' },
+      { key: 'npc_toon_jester_shock', src: './assets/stage/npc_toon_jester_shock.png' },
+      { key: 'npc_toon_cyclops_calm', src: './assets/stage/npc_toon_cyclops_calm.png' },
+      { key: 'npc_toon_cyclops_smug', src: './assets/stage/npc_toon_cyclops_smug.png' },
+      { key: 'npc_toon_cyclops_shock', src: './assets/stage/npc_toon_cyclops_shock.png' },
     ]
     for (const dealerId of DEALER_IDS) {
       for (const mood of DEALER_PROFILES[dealerId].availableMoods) {
@@ -555,7 +632,12 @@ export class StageRenderer {
     })
 
     Promise.all(promises).then(() => {
-      this.assetsReady = this.rawImages.has('bg') && this.rawImages.has('table')
+      this.assetsReady =
+        this.rawImages.has('bg') &&
+        this.rawImages.has('table') &&
+        this.rawImages.has('bg_aurelius_toon') &&
+        this.rawImages.has('overlay_vhs_tv') &&
+        this.rawImages.has('bg_kain_cardshop')
       this.draw()
     })
   }
@@ -595,30 +677,61 @@ export class StageRenderer {
     ctx.drawImage(img, 0, 0)
 
     const pal = getStagePalette(paletteId)
+    const isBg = layerKey === 'bg' || layerKey.startsWith('bg_')
+    const isOverlay = layerKey.startsWith('overlay_')
+    const isToonNpc = layerKey.startsWith('npc_toon_')
     const isNpc = layerKey.startsWith('npc_')
-    const isDealer = layerKey !== 'bg' && layerKey !== 'table' && !isNpc
 
-    if (!pal.swap && (isDealer || isNpc)) {
-      // Subtle warm Cairo daylight harmony so characters & indoor NPCs blend naturally into bg_ruined.png
-      const imgData = ctx.getImageData(0, 0, cw, ch)
-      const d = imgData.data
-      const tintR = 236
-      const tintG = 212
-      const tintB = 172
-      const amt = isNpc ? 0.16 : 0.08
-      for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] === 0) continue
-        const r = d[i]!
-        const g = d[i + 1]!
-        const b = d[i + 2]!
-        if (r < 30 && g < 30 && b < 30) continue
-        d[i] = Math.round(r * (1 - amt) + tintR * amt)
-        d[i + 1] = Math.round(g * (1 - amt) + tintG * amt)
-        d[i + 2] = Math.round(b * (1 - amt) + tintB * amt)
+    if (!pal.swap) {
+      if (layerKey.startsWith('valenti_') || (isNpc && !isToonNpc)) {
+        // Subtle warm Cairo daylight harmony for Valenti & Cairo indoor NPCs
+        const imgData = ctx.getImageData(0, 0, cw, ch)
+        const d = imgData.data
+        const amt = isNpc ? 0.16 : 0.08
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue
+          const r = d[i]!
+          const g = d[i + 1]!
+          const b = d[i + 2]!
+          if (r < 30 && g < 30 && b < 30) continue
+          d[i] = Math.round(r * (1 - amt) + 236 * amt)
+          d[i + 1] = Math.round(g * (1 - amt) + 212 * amt)
+          d[i + 2] = Math.round(b * (1 - amt) + 172 * amt)
+        }
+        ctx.putImageData(imgData, 0, 0)
+      } else if (layerKey.startsWith('aurelius_')) {
+        // Subtle cool CRT phosphor tint (4%) for Aurelius inside the TV
+        const imgData = ctx.getImageData(0, 0, cw, ch)
+        const d = imgData.data
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue
+          const r = d[i]!
+          const g = d[i + 1]!
+          const b = d[i + 2]!
+          if (r < 30 && g < 30 && b < 30) continue
+          d[i] = Math.round(r * 0.96 + 195 * 0.04)
+          d[i + 1] = Math.round(g * 0.96 + 224 * 0.04)
+          d[i + 2] = Math.round(b * 0.96 + 255 * 0.04)
+        }
+        ctx.putImageData(imgData, 0, 0)
+      } else if (layerKey.startsWith('kain_')) {
+        // Subtle warm pendant-lamp tint (6%) for Kain inside the card shop
+        const imgData = ctx.getImageData(0, 0, cw, ch)
+        const d = imgData.data
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue
+          const r = d[i]!
+          const g = d[i + 1]!
+          const b = d[i + 2]!
+          if (r < 30 && g < 30 && b < 30) continue
+          d[i] = Math.round(r * 0.94 + 242 * 0.06)
+          d[i + 1] = Math.round(g * 0.94 + 212 * 0.06)
+          d[i + 2] = Math.round(b * 0.94 + 168 * 0.06)
+        }
+        ctx.putImageData(imgData, 0, 0)
       }
-      ctx.putImageData(imgData, 0, 0)
-    } else if (pal.swap && isNpc) {
-      // Harmonize indoor NPCs with active JoJo background palette (subtle depth tint)
+    } else if (isOverlay) {
+      // Gentle 20% bar-hue rim tint so VHS/TV chassis stays grounded in JoJo palettes
       const imgData = ctx.getImageData(0, 0, cw, ch)
       const d = imgData.data
       const [bh, bs, bv] = pal.swap.bg.bar
@@ -628,9 +741,28 @@ export class StageRenderer {
         const g = d[i + 1]!
         const b = d[i + 2]!
         const [, s, v] = rgbToHsv(r, g, b)
+        if (v < 0.09) continue
+        const [nr, ng, nb] = hsvToRgb(bh, Math.min(1, s * 0.5 + bs * 0.4), Math.min(1, v * Math.max(0.85, bv)))
+        d[i] = Math.round(r * 0.8 + nr * 0.2)
+        d[i + 1] = Math.round(g * 0.8 + ng * 0.2)
+        d[i + 2] = Math.round(b * 0.8 + nb * 0.2)
+      }
+      ctx.putImageData(imgData, 0, 0)
+    } else if (isNpc) {
+      // Harmonize indoor NPCs & Toon Monsters while preserving pure white cartoon eyes/teeth/gloves
+      const imgData = ctx.getImageData(0, 0, cw, ch)
+      const d = imgData.data
+      const [bh, bs, bv] = isToonNpc ? pal.swap.bg.ruin : pal.swap.bg.bar
+      const m = isToonNpc ? 0.34 : 0.48
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue
+        const r = d[i]!
+        const g = d[i + 1]!
+        const b = d[i + 2]!
+        const [, s, v] = rgbToHsv(r, g, b)
         if (v < 0.14) continue
+        if (isToonNpc && s < 0.14 && v > 0.78) continue
         const [nr, ng, nb] = hsvToRgb(bh, Math.min(1, s * 0.45 + bs * 0.55), Math.min(1, v * Math.max(0.85, bv)))
-        const m = 0.48
         d[i] = Math.round(r * (1 - m) + nr * m)
         d[i + 1] = Math.round(g * (1 - m) + ng * m)
         d[i + 2] = Math.round(b * (1 - m) + nb * m)
@@ -640,8 +772,10 @@ export class StageRenderer {
       const imgData = ctx.getImageData(0, 0, cw, ch)
       const d = imgData.data
 
-      if (layerKey === 'bg') {
+      if (isBg) {
         const bgSw = pal.swap.bg
+        const isToonBg = layerKey === 'bg_aurelius_toon'
+        const isShopBg = layerKey === 'bg_kain_cardshop'
         for (let y = 0; y < ch; y++) {
           for (let x = 0; x < cw; x++) {
             const i = (y * cw + x) * 4
@@ -653,7 +787,32 @@ export class StageRenderer {
 
             let target: readonly [number, number, number]
             let blend: number
-            if (h >= 62 && h <= 168 && s >= 0.16) {
+            if (isToonBg) {
+              if (h >= 62 && h <= 168 && s >= 0.18) {
+                target = bgSw.plant
+                blend = 0.62
+              } else if (y < 185 && v > 0.68 && (h >= 165 && h <= 290)) {
+                target = bgSw.sky
+                blend = 0.64
+              } else if (v < 0.46) {
+                target = bgSw.bar
+                blend = 0.55
+              } else {
+                target = bgSw.ruin
+                blend = 0.52
+              }
+            } else if (isShopBg) {
+              if (x < 130 && y < 225 && v > 0.34 && (s < 0.45 || h >= 180 || h <= 42)) {
+                target = bgSw.sky
+                blend = 0.58
+              } else if (v < 0.44) {
+                target = bgSw.bar
+                blend = 0.72
+              } else {
+                target = bgSw.ruin
+                blend = 0.56
+              }
+            } else if (h >= 62 && h <= 168 && s >= 0.16) {
               target = bgSw.plant
               blend = 0.9
             } else if (y < 168 && v > 0.74 && (s < 0.24 || (h >= 150 && h <= 240))) {
@@ -1178,6 +1337,7 @@ export class StageRenderer {
   }
 
   private drawAnimatedFx(
+    dealerId: DealerId,
     mood: DealerMood,
     paletteId: StagePaletteId,
     animTick: number,
@@ -1194,8 +1354,8 @@ export class StageRenderer {
     // Delicate 1px curling pixel vapor from mint tea glass
     drawPixelMintSteam(this.ctx, animTick, dxTbl, dyTbl)
 
-    // Hanging Moroccan lantern pixel glint
-    if (animTick % 4 < 2) {
+    // Hanging Moroccan lantern pixel glint (Valenti Cairo bar only)
+    if (dealerId === 'valenti' && animTick % 4 < 2) {
       this.ctx.fillStyle = 'rgba(255, 246, 196, 0.68)'
       this.ctx.fillRect(322 + dxBg, 86 + dyBg, 2, 2)
       this.ctx.fillRect(434 + dxBg, 68 + dyBg, 2, 2)
@@ -1321,88 +1481,240 @@ export class StageRenderer {
     const dxTbl = Math.round(this.smoothX * 1.0) + tableShakeX
     const dyTbl = Math.round(this.smoothY * 0.4)
 
-    const bgLayer = this.getSwappedLayer('bg', paletteId)
-    const charSpriteKey = resolveDealerSpriteKey(reaction.dealerId, activeMood)
-    const charLayer =
-      this.getSwappedLayer(charSpriteKey, paletteId) ??
-      this.getSwappedLayer(`${reaction.dealerId}_calm`, paletteId)
-    const tblLayer = this.getSwappedLayer('table', paletteId)
-
-    this.ctx.fillStyle = pal.theme.bg
-    this.ctx.fillRect(0, 0, STAGE_W, STAGE_H)
-
-    if (bgLayer) {
-      this.ctx.drawImage(bgLayer, dxBg - 6, dyBg - 3, STAGE_W + 12, 366)
-    }
-
-    // Living Cairo background life (desert falcon, birds, Part 3-inspired walkers, spotted dog, child)
-    drawCairoBackgroundLife(this.ctx, animTick, dxBg, dyBg)
-
-    // Indoor Cairo tavern NPCs in matching CPS-2 dealer art style (behind the main dealer)
+    const dealerId = reaction.dealerId
     const npcMood = this.computeNpcMood(gameState, reaction.tension, activeMood)
-    const bartKey = npcMood === 'smug' ? 'npc_bartender_smug' : 'npc_bartender'
-    const specKey = npcMood === 'smug' ? 'npc_spectator_smug' : 'npc_spectator'
-    const kidKey =
-      npcMood === 'shock'
-        ? 'npc_cheat_kid_shock'
-        : npcMood === 'smug'
-          ? 'npc_cheat_kid_smug'
-          : 'npc_cheat_kid'
-    const npcBartender =
-      this.getSwappedLayer(bartKey, paletteId) ?? this.getSwappedLayer('npc_bartender', paletteId)
-    const npcSpectator =
-      this.getSwappedLayer(specKey, paletteId) ?? this.getSwappedLayer('npc_spectator', paletteId)
-    const npcCheatKid =
-      this.getSwappedLayer(kidKey, paletteId) ?? this.getSwappedLayer('npc_cheat_kid', paletteId)
     const npcDx = Math.round(this.smoothX * 0.4)
     const npcDy = Math.round(this.smoothY * 0.3)
     const npcShockX = npcMood === 'shock' && (animTick & 1) === 1 ? (animTick & 2 ? 1 : -1) : 0
+    const charSpriteKey = resolveDealerSpriteKey(dealerId, activeMood)
+    const charLayer =
+      this.getSwappedLayer(charSpriteKey, paletteId) ??
+      this.getSwappedLayer(`${dealerId}_calm`, paletteId)
+    const tblLayer = this.getSwappedLayer('table', paletteId)
+    const trapActive = this.trapSeq !== null
 
-    if (npcBartender) {
-      const bartBob = Math.round(Math.sin(this.tick * 0.07) * 1.0)
-      const bx = 372 + npcDx + npcShockX
-      const by = 118 + npcDy + bartBob
-      this.ctx.drawImage(npcBartender, bx, by, 102, 102)
-      if (npcMood === 'shock') {
-        drawNpcShockMarks(this.ctx, bx + 52, by + 22, animTick)
+    const getJumpOffset = (id: IndoorNpcId): { jy: number; jScaleX: number; jScaleY: number } => {
+      if (!this.npcTapJump || this.npcTapJump.npcId !== id) {
+        return { jy: 0, jScaleX: 1, jScaleY: 1 }
+      }
+      const u = 1 - this.npcTapJump.ticksLeft / 14
+      const hop = Math.sin(u * Math.PI)
+      return {
+        jy: Math.round(-hop * 10),
+        jScaleX: 1 - hop * 0.08,
+        jScaleY: 1 + hop * 0.1,
       }
     }
-    if (npcSpectator) {
-      const specBob = Math.round(Math.sin(this.tick * 0.06 + 1.4) * 1.0)
-      const sx = 304 + npcDx + npcShockX
-      const sy = 126 + npcDy + specBob
-      this.ctx.drawImage(npcSpectator, sx, sy, 104, 104)
+
+    this.ctx.fillStyle = dealerId === 'aurelius' ? '#120e19' : pal.theme.bg
+    this.ctx.fillRect(0, 0, STAGE_W, STAGE_H)
+
+    if (dealerId === 'aurelius') {
+      // === AURELIUS: VHS VCR deck + CRT TV containing Toon World & 3 Toon Monsters ===
+      this.ctx.save()
+      clipRoundedRect(
+        this.ctx,
+        CRT_SCREEN_RECT.x,
+        CRT_SCREEN_RECT.y,
+        CRT_SCREEN_RECT.w,
+        CRT_SCREEN_RECT.h,
+        CRT_SCREEN_RECT.r,
+      )
+
+      const toonBg = this.getSwappedLayer('bg_aurelius_toon', paletteId)
+      if (toonBg) {
+        // Show twin crooked castles, winking sun, hills, and top rim of pop-up storybook pages
+        this.ctx.drawImage(
+          toonBg,
+          0,
+          10,
+          480,
+          316,
+          CRT_SCREEN_RECT.x + dxBg - 6,
+          CRT_SCREEN_RECT.y + dyBg - 4,
+          CRT_SCREEN_RECT.w + 12,
+          202,
+        )
+      }
+      drawToonWorldAmbience(this.ctx, animTick, dxBg, dyBg)
+
+      // 3 bouncy original rubber-hose Toon Monsters inside Toon World (flanking Aurelius)
+      const dragonLayer =
+        this.getSwappedLayer(`npc_toon_dragon_${npcMood}`, paletteId) ??
+        this.getSwappedLayer('npc_toon_dragon_calm', paletteId)
+      const jesterLayer =
+        this.getSwappedLayer(`npc_toon_jester_${npcMood}`, paletteId) ??
+        this.getSwappedLayer('npc_toon_jester_calm', paletteId)
+      const cyclopsLayer =
+        this.getSwappedLayer(`npc_toon_cyclops_${npcMood}`, paletteId) ??
+        this.getSwappedLayer('npc_toon_cyclops_calm', paletteId)
+
+      const drawToonActor = (
+        id: IndoorNpcId,
+        layer: HTMLCanvasElement | null,
+        baseX: number,
+        baseY: number,
+        w: number,
+        h: number,
+        phase: number,
+      ): void => {
+        if (!layer) return
+        const bounce = Math.sin(this.tick * 0.14 + phase)
+        const trapPop = trapActive ? -5 : 0
+        const { jy, jScaleX, jScaleY } = getJumpOffset(id)
+        const sx = jScaleX * (1 + bounce * 0.03)
+        const sy = jScaleY * (1 - bounce * 0.035)
+        const shockOffX = npcMood === 'shock' ? npcShockX : 0
+        const dw = Math.round(w * sx)
+        const dh = Math.round(h * sy)
+        const dx = Math.round(baseX + npcDx + shockOffX + (w - dw) / 2)
+        const dy = Math.round(baseY + npcDy + trapPop + jy + (h - dh))
+        this.ctx.drawImage(layer, dx, dy, dw, dh)
+      }
+
+      drawToonActor('toon_dragon', dragonLayer, 44, 112, 88, 88, 0.2)
+      drawToonActor('toon_jester', jesterLayer, 304, 120, 82, 82, 2.0)
+      drawToonActor('toon_cyclops', cyclopsLayer, 358, 114, 84, 84, 3.8)
       if (npcMood === 'shock') {
-        drawNpcShockMarks(this.ctx, sx + 52, sy + 24, animTick + 4)
+        drawNpcShockMarks(this.ctx, 344 + npcDx, 126 + npcDy, animTick)
+        drawNpcShockMarks(this.ctx, 400 + npcDx, 122 + npcDy, animTick + 5)
+      }
+
+      drawPixelTensionAura(
+        this.ctx,
+        reaction.tension,
+        pal.theme.border,
+        pal.theme.dangerBorder,
+        animTick,
+        dxChar,
+        dyChar,
+      )
+
+      if (charLayer) {
+        // Framed cleanly inside CRT aperture so head stays well below VCR bezel
+        const baseScale = 1.02
+        const cw = Math.round(charLayer.width * baseScale * actionScale)
+        const ch = Math.round(charLayer.height * baseScale * actionScale)
+        const cx = Math.round(240 + dxChar - cw / 2)
+        const cy = Math.round(12 + dyChar - (ch - charLayer.height * baseScale) * 0.45)
+        this.ctx.drawImage(charLayer, cx, cy, cw, ch)
+      }
+
+      // CRT scanlines, tracking static, glass sheen, VHS PLAY/SP & ticking timecode
+      drawVhsScreenFx(this.ctx, animTick, reaction.tension, trapActive, activeMood)
+      this.ctx.restore()
+
+      // Outer 1990s CRT TV bezel + top VHS Hi-Fi deck chassis + live green 7-segment LEDs
+      const vhsOverlay = this.getSwappedLayer('overlay_vhs_tv', paletteId)
+      if (vhsOverlay) {
+        this.ctx.drawImage(vhsOverlay, 0, 0, STAGE_W, 360)
+      }
+      drawVcrDeckLeds(this.ctx, animTick, reaction.tension, trapActive)
+    } else if (dealerId === 'kain') {
+      // === KAIN: Empty late-1990s Japanese card & board game shop (ZERO NPCs) ===
+      const shopBg = this.getSwappedLayer('bg_kain_cardshop', paletteId)
+      if (shopBg) {
+        // Shifted -38px upward so storefront, lamp, clock, and glowing card showcase all sit cleanly above table
+        this.ctx.drawImage(shopBg, dxBg - 6, dyBg - 38, STAGE_W + 12, 360)
+      }
+      drawCardShopAmbience(this.ctx, animTick, dxBg, dyBg, reaction.tension, trapActive)
+
+      drawPixelTensionAura(
+        this.ctx,
+        reaction.tension,
+        pal.theme.border,
+        pal.theme.dangerBorder,
+        animTick,
+        dxChar,
+        dyChar,
+      )
+
+      if (charLayer) {
+        const baseScale = 1.16
+        const cw = Math.round(charLayer.width * baseScale * actionScale)
+        const ch = Math.round(charLayer.height * baseScale * actionScale)
+        const cx = Math.round(240 + dxChar - cw / 2)
+        const cy = Math.round(-6 + dyChar - (ch - charLayer.height * baseScale) * 0.45)
+        this.ctx.drawImage(charLayer, cx, cy, cw, ch)
+      }
+    } else {
+      // === VALENTI: Ruined Cairo tavern + upgraded street walkers + 3 indoor Cairo NPCs ===
+      const bgLayer = this.getSwappedLayer('bg', paletteId)
+      if (bgLayer) {
+        this.ctx.drawImage(bgLayer, dxBg - 6, dyBg - 3, STAGE_W + 12, 366)
+      }
+
+      drawCairoBackgroundLife(this.ctx, animTick, dxBg, dyBg)
+
+      const bartKey = npcMood === 'smug' ? 'npc_bartender_smug' : 'npc_bartender'
+      const specKey = npcMood === 'smug' ? 'npc_spectator_smug' : 'npc_spectator'
+      const kidKey =
+        npcMood === 'shock'
+          ? 'npc_cheat_kid_shock'
+          : npcMood === 'smug'
+            ? 'npc_cheat_kid_smug'
+            : 'npc_cheat_kid'
+      const npcBartender =
+        this.getSwappedLayer(bartKey, paletteId) ?? this.getSwappedLayer('npc_bartender', paletteId)
+      const npcSpectator =
+        this.getSwappedLayer(specKey, paletteId) ?? this.getSwappedLayer('npc_spectator', paletteId)
+      const npcCheatKid =
+        this.getSwappedLayer(kidKey, paletteId) ?? this.getSwappedLayer('npc_cheat_kid', paletteId)
+
+      if (npcBartender) {
+        const bartBob = Math.round(Math.sin(this.tick * 0.07) * 1.0)
+        const { jy } = getJumpOffset('bartender')
+        const bx = 372 + npcDx + npcShockX
+        const by = 118 + npcDy + bartBob + Math.round(jy * 0.4)
+        this.ctx.drawImage(npcBartender, bx, by, 102, 102)
+        if (npcMood === 'shock') {
+          drawNpcShockMarks(this.ctx, bx + 52, by + 22, animTick)
+        }
+      }
+      if (npcSpectator) {
+        const specBob = Math.round(Math.sin(this.tick * 0.06 + 1.4) * 1.0)
+        const { jy } = getJumpOffset('spectator')
+        const sx = 304 + npcDx + npcShockX
+        const sy = 126 + npcDy + specBob + Math.round(jy * 0.4)
+        this.ctx.drawImage(npcSpectator, sx, sy, 104, 104)
+        if (npcMood === 'shock') {
+          drawNpcShockMarks(this.ctx, sx + 52, sy + 24, animTick + 4)
+        }
+      }
+      if (npcCheatKid) {
+        const kidBob = Math.round(Math.sin(this.tick * 0.1 + 0.7) * 1.2)
+        const trapPop = trapActive ? -4 : 0
+        const kidShockX = npcMood === 'shock' ? -npcShockX : 0
+        const { jy } = getJumpOffset('kid')
+        this.ctx.drawImage(
+          npcCheatKid,
+          28 + npcDx + kidShockX,
+          128 + npcDy + kidBob + trapPop + Math.round(jy * 0.5),
+          98,
+          98,
+        )
+      }
+
+      drawPixelTensionAura(
+        this.ctx,
+        reaction.tension,
+        pal.theme.border,
+        pal.theme.dangerBorder,
+        animTick,
+        dxChar,
+        dyChar,
+      )
+
+      if (charLayer) {
+        const baseScale = 1.16
+        const cw = Math.round(charLayer.width * baseScale * actionScale)
+        const ch = Math.round(charLayer.height * baseScale * actionScale)
+        const cx = Math.round(240 + dxChar - cw / 2)
+        const cy = Math.round(-6 + dyChar - (ch - charLayer.height * baseScale) * 0.45)
+        this.ctx.drawImage(charLayer, cx, cy, cw, ch)
       }
     }
-    if (npcCheatKid) {
-      const kidBob = Math.round(Math.sin(this.tick * 0.1 + 0.7) * 1.2)
-      const trapPop = this.trapSeq ? -4 : 0
-      const kidShockX = npcMood === 'shock' ? -npcShockX : 0
-      this.ctx.drawImage(npcCheatKid, 28 + npcDx + kidShockX, 128 + npcDy + kidBob + trapPop, 98, 98)
-    }
 
-    // High-craft 1px CPS-2 pixel tension aura behind dealer's shoulders
-    drawPixelTensionAura(
-      this.ctx,
-      reaction.tension,
-      pal.theme.border,
-      pal.theme.dangerBorder,
-      animTick,
-      dxChar,
-      dyChar,
-    )
-
-    if (charLayer) {
-      // Larger, commanding dealer presence (1.16x) integrated cleanly behind the marble table
-      const baseScale = 1.16
-      const cw = Math.round(charLayer.width * baseScale * actionScale)
-      const ch = Math.round(charLayer.height * baseScale * actionScale)
-      const cx = Math.round(240 + dxChar - cw / 2)
-      const cy = Math.round(-6 + dyChar - (ch - charLayer.height * baseScale) * 0.45)
-      this.ctx.drawImage(charLayer, cx, cy, cw, ch)
-    }
     if (tblLayer) {
       this.ctx.drawImage(tblLayer, dxTbl - 6, dyTbl, STAGE_W + 12, STAGE_H)
     }
@@ -1440,6 +1752,7 @@ export class StageRenderer {
       (forcedMood === null && this.cutInMood === null && reaction.speedlines)
 
     this.drawAnimatedFx(
+      dealerId,
       activeMood,
       paletteId,
       animTick,
@@ -1465,84 +1778,217 @@ export class StageRenderer {
       )
     }
 
-    // Contextual retro pixel speech bubbles for the 3 indoor Cairo tavern NPCs
-    const npcAnchors: Record<IndoorNpcId, [number, number]> = {
-      kid: [78 + npcDx, 126 + npcDy],
-      spectator: [356 + npcDx, 124 + npcDy],
-      bartender: [416 + npcDx, 116 + npcDy],
-    }
-    if (this.npcTapBubble) {
-      const [ax, ay] = npcAnchors[this.npcTapBubble.npcId]
-      drawNpcSpeechBubble(this.ctx, this.npcTapBubble.text, ax, ay, npcMood)
-    } else if (this.trapSeq !== null) {
-      const [ax, ay] = npcAnchors.kid
-      if (npcMood === 'shock') {
-        drawNpcSpeechBubble(this.ctx, 'やべっ、バレた!?', ax, ay, 'shock')
-      } else {
-        drawNpcSpeechBubble(this.ctx, 'サイン通りだぜ！', ax, ay, 'smug')
+    // Contextual retro pixel speech bubbles (Valenti Cairo NPCs / Aurelius Toon Monsters / Kain: NONE)
+    if (dealerId !== 'kain') {
+      const npcAnchors: Record<IndoorNpcId, [number, number]> = {
+        kid: [78 + npcDx, 126 + npcDy],
+        spectator: [356 + npcDx, 124 + npcDy],
+        bartender: [416 + npcDx, 116 + npcDy],
+        toon_dragon: [88 + npcDx, 112 + npcDy],
+        toon_jester: [345 + npcDx, 118 + npcDy],
+        toon_cyclops: [400 + npcDx, 112 + npcDy],
       }
-    } else if (gameState.status === 'won') {
-      const [kx, ky] = npcAnchors.kid
-      const [bx, by] = npcAnchors.bartender
-      drawNpcSpeechBubble(this.ctx, 'げっ…逃げよっ！', kx, ky, 'shock')
-      drawNpcSpeechBubble(this.ctx, '今夜は俺のおごりだ', bx, by, 'calm')
-    } else if (gameState.status === 'lost') {
-      const [ax, ay] = npcAnchors.spectator
-      drawNpcSpeechBubble(this.ctx, 'クク…勝負ありだな', ax, ay, 'smug')
-    } else if (npcMood === 'shock') {
-      const pick = Math.floor(this.tick / 90) % 3
-      if (pick === 0) {
-        drawNpcSpeechBubble(this.ctx, 'やべっ、バレた!?', npcAnchors.kid[0], npcAnchors.kid[1], 'shock')
-      } else if (pick === 1) {
-        drawNpcSpeechBubble(
-          this.ctx,
-          '流れ変わったな！',
-          npcAnchors.spectator[0],
-          npcAnchors.spectator[1],
-          'shock',
-        )
+      if (this.npcTapBubble) {
+        const [ax, ay] = npcAnchors[this.npcTapBubble.npcId]
+        drawNpcSpeechBubble(this.ctx, this.npcTapBubble.text, ax, ay, npcMood)
+      } else if (dealerId === 'aurelius') {
+        if (trapActive) {
+          const [ax, ay] = npcAnchors.toon_dragon
+          drawNpcSpeechBubble(
+            this.ctx,
+            npcMood === 'shock' ? 'ギョエーーッ!!' : 'ひっかかったー！',
+            ax,
+            ay,
+            npcMood === 'shock' ? 'shock' : 'smug',
+          )
+        } else if (gameState.status === 'won') {
+          drawNpcSpeechBubble(
+            this.ctx,
+            'ページが破れるぅ！',
+            npcAnchors.toon_dragon[0],
+            npcAnchors.toon_dragon[1],
+            'shock',
+          )
+          drawNpcSpeechBubble(
+            this.ctx,
+            'カブトが飛んだ!!',
+            npcAnchors.toon_cyclops[0],
+            npcAnchors.toon_cyclops[1],
+            'shock',
+          )
+        } else if (gameState.status === 'lost') {
+          drawNpcSpeechBubble(
+            this.ctx,
+            'ドッキリ大成功〜♪',
+            npcAnchors.toon_jester[0],
+            npcAnchors.toon_jester[1],
+            'smug',
+          )
+        } else if (npcMood === 'shock') {
+          const pick = Math.floor(this.tick / 90) % 3
+          if (pick === 0) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'ギョエーーッ!!',
+              npcAnchors.toon_dragon[0],
+              npcAnchors.toon_dragon[1],
+              'shock',
+            )
+          } else if (pick === 1) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'バネが伸びるぅ!!',
+              npcAnchors.toon_jester[0],
+              npcAnchors.toon_jester[1],
+              'shock',
+            )
+          } else {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'た、たすけて〜！',
+              npcAnchors.toon_cyclops[0],
+              npcAnchors.toon_cyclops[1],
+              'shock',
+            )
+          }
+        } else if (npcMood === 'smug') {
+          const pick = Math.floor(this.tick / 90) % 2
+          if (pick === 0) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'ひっかかったー！',
+              npcAnchors.toon_dragon[0],
+              npcAnchors.toon_dragon[1],
+              'smug',
+            )
+          } else {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'ゲラゲラ！',
+              npcAnchors.toon_jester[0],
+              npcAnchors.toon_jester[1],
+              'smug',
+            )
+          }
+        } else {
+          const pick = Math.floor(this.tick / 100) % 3
+          if (pick === 0) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'ヒャッハー！',
+              npcAnchors.toon_dragon[0],
+              npcAnchors.toon_dragon[1],
+              'calm',
+            )
+          } else if (pick === 1) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'ボクの出番？',
+              npcAnchors.toon_jester[0],
+              npcAnchors.toon_jester[1],
+              'calm',
+            )
+          } else {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'あそぼーよ！',
+              npcAnchors.toon_cyclops[0],
+              npcAnchors.toon_cyclops[1],
+              'calm',
+            )
+          }
+        }
       } else {
-        drawNpcSpeechBubble(
-          this.ctx,
-          '大した度胸だ…',
-          npcAnchors.bartender[0],
-          npcAnchors.bartender[1],
-          'shock',
-        )
-      }
-    } else if (npcMood === 'smug') {
-      const pick = Math.floor(this.tick / 90) % 2
-      if (pick === 0) {
-        drawNpcSpeechBubble(this.ctx, 'へへ、引っかかれ…', npcAnchors.kid[0], npcAnchors.kid[1], 'smug')
-      } else {
-        drawNpcSpeechBubble(
-          this.ctx,
-          '旦那のペースだな',
-          npcAnchors.spectator[0],
-          npcAnchors.spectator[1],
-          'smug',
-        )
-      }
-    } else {
-      const pick = Math.floor(this.tick / 100) % 3
-      if (pick === 0) {
-        drawNpcSpeechBubble(
-          this.ctx,
-          'ミントティーでも？',
-          npcAnchors.bartender[0],
-          npcAnchors.bartender[1],
-          'calm',
-        )
-      } else if (pick === 1) {
-        drawNpcSpeechBubble(
-          this.ctx,
-          'いい勝負になりそうだ',
-          npcAnchors.spectator[0],
-          npcAnchors.spectator[1],
-          'calm',
-        )
-      } else {
-        drawNpcSpeechBubble(this.ctx, 'おっ、いい目してるね', npcAnchors.kid[0], npcAnchors.kid[1], 'calm')
+        // Valenti Cairo tavern NPC bubbles
+        if (trapActive) {
+          const [ax, ay] = npcAnchors.kid
+          if (npcMood === 'shock') {
+            drawNpcSpeechBubble(this.ctx, 'やべっ、バレた!?', ax, ay, 'shock')
+          } else {
+            drawNpcSpeechBubble(this.ctx, 'サイン通りだぜ！', ax, ay, 'smug')
+          }
+        } else if (gameState.status === 'won') {
+          const [kx, ky] = npcAnchors.kid
+          const [bx, by] = npcAnchors.bartender
+          drawNpcSpeechBubble(this.ctx, 'げっ…逃げよっ！', kx, ky, 'shock')
+          drawNpcSpeechBubble(this.ctx, '今夜は俺のおごりだ', bx, by, 'calm')
+        } else if (gameState.status === 'lost') {
+          const [ax, ay] = npcAnchors.spectator
+          drawNpcSpeechBubble(this.ctx, 'クク…勝負ありだな', ax, ay, 'smug')
+        } else if (npcMood === 'shock') {
+          const pick = Math.floor(this.tick / 90) % 3
+          if (pick === 0) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'やべっ、バレた!?',
+              npcAnchors.kid[0],
+              npcAnchors.kid[1],
+              'shock',
+            )
+          } else if (pick === 1) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              '流れ変わったな！',
+              npcAnchors.spectator[0],
+              npcAnchors.spectator[1],
+              'shock',
+            )
+          } else {
+            drawNpcSpeechBubble(
+              this.ctx,
+              '大した度胸だ…',
+              npcAnchors.bartender[0],
+              npcAnchors.bartender[1],
+              'shock',
+            )
+          }
+        } else if (npcMood === 'smug') {
+          const pick = Math.floor(this.tick / 90) % 2
+          if (pick === 0) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'へへ、引っかかれ…',
+              npcAnchors.kid[0],
+              npcAnchors.kid[1],
+              'smug',
+            )
+          } else {
+            drawNpcSpeechBubble(
+              this.ctx,
+              '旦那のペースだな',
+              npcAnchors.spectator[0],
+              npcAnchors.spectator[1],
+              'smug',
+            )
+          }
+        } else {
+          const pick = Math.floor(this.tick / 100) % 3
+          if (pick === 0) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'ミントティーでも？',
+              npcAnchors.bartender[0],
+              npcAnchors.bartender[1],
+              'calm',
+            )
+          } else if (pick === 1) {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'いい勝負になりそうだ',
+              npcAnchors.spectator[0],
+              npcAnchors.spectator[1],
+              'calm',
+            )
+          } else {
+            drawNpcSpeechBubble(
+              this.ctx,
+              'おっ、いい目してるね',
+              npcAnchors.kid[0],
+              npcAnchors.kid[1],
+              'calm',
+            )
+          }
+        }
       }
     }
 

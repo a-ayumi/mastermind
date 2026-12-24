@@ -10,9 +10,9 @@ os.makedirs(SHOTS, exist_ok=True)
 
 
 def wait_for_stage_preload(page):
-    # 2 (bg, table) + 3 (indoor NPCs) + 4 (NPC expression variants) + 11 (valenti) + 6 (aurelius v2) + 3 (kain v2) = 29 sprites
+    # 2 (bg, table) + 3 (new dealer stage/overlay layers) + 7 (Cairo NPCs) + 9 (Toon Monsters) + 20 (dealers) = 41 sprites
     page.wait_for_function(
-        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 29 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 41 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
         timeout=12000,
     )
 
@@ -181,11 +181,19 @@ def main():
             page.screenshot(path=os.path.join(SHOTS, "v9_pc_tabletop_history.png"))
             page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v9_stage_tabletop_fx.png"))
 
-            # Switch to Dealer 2: AURELIUS (Pegasus archetype) -> verify name, calm & panic + J2
+            # Switch to Dealer 2: AURELIUS (Pegasus archetype) -> verify VHS Toon World, tap Toon Monster, panic + J3
             page.evaluate("window.__mastermind.setDealer('aurelius')")
             page.evaluate("window.__mastermind.setPalette('A')")
+            page.evaluate("window.__mastermind.previewMood(null)")
             page.wait_for_timeout(200)
             assert page.locator("#dealer-name-label").text_content() == "AURELIUS"
+            cbox2 = page.locator("#stage-canvas").bounding_box()
+            assert cbox2
+            page.mouse.click(
+                cbox2["x"] + (90.0 / 480.0) * cbox2["width"],
+                cbox2["y"] + (165.0 / 448.0) * cbox2["height"],
+            )
+            page.wait_for_timeout(120)
             page.locator("#stage-canvas").screenshot(path=os.path.join(SHOTS, "v8_stage_aurelius_A.png"))
 
             page.evaluate("window.__mastermind.previewMood('panic')")
@@ -279,6 +287,10 @@ def main():
             mpage.evaluate("window.__mastermind.setDealer('aurelius')")
             mpage.wait_for_timeout(220)
             mpage.screenshot(path=os.path.join(SHOTS, "v8_mob_aurelius_A.png"), full_page=True)
+
+            mpage.evaluate("window.__mastermind.setDealer('kain')")
+            mpage.wait_for_timeout(220)
+            mpage.screenshot(path=os.path.join(SHOTS, "v8_mob_kain_A.png"), full_page=True)
 
             # Mobile Settings modal showing 3-dealer picker
             mpage.locator("#btn-open-settings").click()
