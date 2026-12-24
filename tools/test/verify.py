@@ -10,9 +10,9 @@ os.makedirs(SHOTS, exist_ok=True)
 
 
 def wait_for_stage_preload(page):
-    # 2 (bg, table) + 3 (new dealer stage/overlay layers) + 7 (Cairo NPCs) + 9 (Toon Monsters) + 20 (dealers) = 41 sprites
+    # 3 (bg, table, table_kain_showcase) + 3 (dealer stage/overlay layers) + 7 (Cairo NPCs) + 9 (Toon Monsters) + 20 (dealers) = 42 sprites
     page.wait_for_function(
-        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 41 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
+        "window.__mastermind && window.__mastermind.dealerPreloaded().length === 42 && window.__mastermind.dealerPreloaded().every(i => i.complete && i.naturalWidth > 0)",
         timeout=12000,
     )
 
@@ -291,6 +291,20 @@ def main():
             mpage.evaluate("window.__mastermind.setDealer('kain')")
             mpage.wait_for_timeout(220)
             mpage.screenshot(path=os.path.join(SHOTS, "v8_mob_kain_A.png"), full_page=True)
+
+            # Place 3 coins on Kain's glass showcase checkout counter to verify mobile readability & spacing
+            mlayout = mpage.evaluate("window.__mastermind.stageLayout()")
+            mcbox = mpage.locator("#stage-canvas").bounding_box()
+            assert mcbox
+            for c_idx in [0, 2, 4]:
+                mspot = mlayout["bank"][c_idx]
+                mpage.mouse.click(
+                    mcbox["x"] + (mspot["cx"] / 480.0) * mcbox["width"],
+                    mcbox["y"] + (mspot["topY"] / 448.0) * mcbox["height"],
+                )
+                mpage.wait_for_timeout(70)
+            mpage.wait_for_timeout(120)
+            mpage.screenshot(path=os.path.join(SHOTS, "v12_mob_kain_daytime_showcase.png"), full_page=True)
 
             # Mobile Settings modal showing 3-dealer picker
             mpage.locator("#btn-open-settings").click()

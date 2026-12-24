@@ -17,6 +17,7 @@ import {
   CRT_SCREEN_RECT,
   clipRoundedRect,
   drawCardShopAmbience,
+  drawShowcaseCounterFx,
   drawToonWorldAmbience,
   drawVcrDeckLeds,
   drawVhsScreenFx,
@@ -589,6 +590,7 @@ export class StageRenderer {
     const manifest: Array<{ key: string; src: string }> = [
       { key: 'bg', src: './assets/stage/bg_ruined.png' },
       { key: 'table', src: './assets/stage/table_448.png' },
+      { key: 'table_kain_showcase', src: './assets/stage/table_kain_showcase.png' },
       { key: 'bg_aurelius_toon', src: './assets/stage/bg_aurelius_toon.png' },
       { key: 'overlay_vhs_tv', src: './assets/stage/overlay_vhs_tv.png' },
       { key: 'bg_kain_cardshop', src: './assets/stage/bg_kain_cardshop.png' },
@@ -635,6 +637,7 @@ export class StageRenderer {
       this.assetsReady =
         this.rawImages.has('bg') &&
         this.rawImages.has('table') &&
+        this.rawImages.has('table_kain_showcase') &&
         this.rawImages.has('bg_aurelius_toon') &&
         this.rawImages.has('overlay_vhs_tv') &&
         this.rawImages.has('bg_kain_cardshop')
@@ -715,7 +718,7 @@ export class StageRenderer {
         }
         ctx.putImageData(imgData, 0, 0)
       } else if (layerKey.startsWith('kain_')) {
-        // Subtle warm pendant-lamp tint (6%) for Kain inside the card shop
+        // Subtle sunlit daytime tint (5%) for Kain inside the bright card & board game shop
         const imgData = ctx.getImageData(0, 0, cw, ch)
         const d = imgData.data
         for (let i = 0; i < d.length; i += 4) {
@@ -724,9 +727,9 @@ export class StageRenderer {
           const g = d[i + 1]!
           const b = d[i + 2]!
           if (r < 30 && g < 30 && b < 30) continue
-          d[i] = Math.round(r * 0.94 + 242 * 0.06)
-          d[i + 1] = Math.round(g * 0.94 + 212 * 0.06)
-          d[i + 2] = Math.round(b * 0.94 + 168 * 0.06)
+          d[i] = Math.round(r * 0.95 + 252 * 0.05)
+          d[i + 1] = Math.round(g * 0.95 + 245 * 0.05)
+          d[i + 2] = Math.round(b * 0.95 + 226 * 0.05)
         }
         ctx.putImageData(imgData, 0, 0)
       }
@@ -802,15 +805,18 @@ export class StageRenderer {
                 blend = 0.52
               }
             } else if (isShopBg) {
-              if (x < 130 && y < 225 && v > 0.34 && (s < 0.45 || h >= 180 || h <= 42)) {
+              if (h >= 76 && h <= 168 && s >= 0.18) {
+                target = bgSw.plant
+                blend = 0.56
+              } else if (v > 0.72 && s < 0.28) {
                 target = bgSw.sky
-                blend = 0.58
+                blend = 0.48
               } else if (v < 0.44) {
                 target = bgSw.bar
-                blend = 0.72
+                blend = 0.62
               } else {
                 target = bgSw.ruin
-                blend = 0.56
+                blend = 0.5
               }
             } else if (h >= 62 && h <= 168 && s >= 0.16) {
               target = bgSw.plant
@@ -838,8 +844,9 @@ export class StageRenderer {
             d[i + 2] = Math.round(b * (1 - blend) + nb * blend)
           }
         }
-      } else if (layerKey === 'table') {
+      } else if (layerKey === 'table' || layerKey === 'table_kain_showcase') {
         const [th, ts] = pal.swap.tableHue
+        const m = layerKey === 'table_kain_showcase' ? 0.36 : 0.42
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] === 0) continue
           const r = d[i]!
@@ -855,7 +862,6 @@ export class StageRenderer {
             d[i + 2] = nb
           } else {
             const [nr, ng, nb] = hsvToRgb(th, Math.min(1, s * 0.4 + ts), v)
-            const m = 0.42
             d[i] = Math.round(r * (1 - m) + nr * m)
             d[i + 1] = Math.round(g * (1 - m) + ng * m)
             d[i + 2] = Math.round(b * (1 - m) + nb * m)
@@ -1351,8 +1357,10 @@ export class StageRenderer {
   ): void {
     const pal = getStagePalette(paletteId)
 
-    // Delicate 1px curling pixel vapor from mint tea glass
-    drawPixelMintSteam(this.ctx, animTick, dxTbl, dyTbl)
+    // Delicate 1px curling pixel vapor from mint tea glass (Valenti & Aurelius tabletop only)
+    if (dealerId !== 'kain') {
+      drawPixelMintSteam(this.ctx, animTick, dxTbl, dyTbl)
+    }
 
     // Hanging Moroccan lantern pixel glint (Valenti Cairo bar only)
     if (dealerId === 'valenti' && animTick % 4 < 2) {
@@ -1490,7 +1498,11 @@ export class StageRenderer {
     const charLayer =
       this.getSwappedLayer(charSpriteKey, paletteId) ??
       this.getSwappedLayer(`${dealerId}_calm`, paletteId)
-    const tblLayer = this.getSwappedLayer('table', paletteId)
+    const tblLayer =
+      dealerId === 'kain'
+        ? this.getSwappedLayer('table_kain_showcase', paletteId) ??
+          this.getSwappedLayer('table', paletteId)
+        : this.getSwappedLayer('table', paletteId)
     const trapActive = this.trapSeq !== null
 
     const getJumpOffset = (id: IndoorNpcId): { jy: number; jScaleX: number; jScaleY: number } => {
@@ -1719,8 +1731,12 @@ export class StageRenderer {
       this.ctx.drawImage(tblLayer, dxTbl - 6, dyTbl, STAGE_W + 12, STAGE_H)
     }
 
-    // High-craft 1px pixel-art glass meniscus ripples & ice glints
-    drawPixelGlassRipples(this.ctx, reaction.tension, animTick, dxTbl, dyTbl)
+    // High-craft 1px surface ambience: showcase sheen/glints (Kain) or glass meniscus ripples (Valenti/Aurelius)
+    if (dealerId === 'kain') {
+      drawShowcaseCounterFx(this.ctx, animTick, dxTbl, dyTbl, reaction.tension, trapActive)
+    } else {
+      drawPixelGlassRipples(this.ctx, reaction.tension, animTick, dxTbl, dyTbl)
+    }
 
     // Dynamic wager row centered on the marble table (back row, with coin landing bounce & sequential pins)
     this.drawActiveWagerRow(gameState, paletteId, coinFaceStyle, dxTbl, dyTbl)

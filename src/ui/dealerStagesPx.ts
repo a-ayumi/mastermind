@@ -199,11 +199,11 @@ export function drawVcrDeckLeds(
 }
 
 /**
- * Subtle living atmosphere for KAIN's empty late-1990s card & board game shop:
- *  - Diagonal holographic foil shimmer sweeping across the glass showcase cards (right side)
- *  - Floating warm dust motes inside the pendant lamp light cone
+ * Living atmosphere for KAIN's bright sunlit daytime retro game & hobby shop:
  *  - Ticking brass pendulum inside the antique wall clock
- *  - Subtle occult violet vignette pulsing on high tension or trap triggers
+ *  - Drifting sunlit dust motes across the afternoon sunbeams
+ *  - Subtle sparkle glints on framed rare cards along the back wall
+ *  - Eerie occult violet shadow pulse when Kain gets serious or springs a trap
  */
 export function drawCardShopAmbience(
   ctx: CanvasRenderingContext2D,
@@ -214,9 +214,9 @@ export function drawCardShopAmbience(
   trapActive: boolean,
 ): void {
   // Coordinates aligned to bg_kain_cardshop.png drawn at (dxBg - 6, dyBg - 38, STAGE_W + 12, 360)
-  // 1. Ticking brass pendulum inside the antique wall clock (painted dial near x=341, y=73..86)
+  // 1. Ticking brass pendulum inside the antique wall clock (dial centered at image x=339, y=122 -> screen x=341, y=84)
   const clockX = 341 + dxBg
-  const clockY = 92 + dyBg
+  const clockY = 95 + dyBg
   const swing = Math.sin(tick * 0.22) * 3.0
   ctx.strokeStyle = '#d4a64a'
   ctx.lineWidth = 1
@@ -227,57 +227,98 @@ export function drawCardShopAmbience(
   ctx.fillStyle = '#f2cc64'
   ctx.fillRect(Math.round(clockX + swing) - 1, clockY + 11, 3, 3)
 
-  // 2. Warm drifting dust motes beneath the hanging pendant lamp cone (x=255..330, y=56..158)
+  // 2. Bright drifting sunlit dust motes across the diagonal afternoon window rays
   const motes: ReadonlyArray<[number, number, number]> = [
-    [262, 68, 0],
-    [288, 84, 7],
-    [306, 62, 13],
-    [252, 108, 19],
-    [280, 124, 5],
-    [316, 100, 11],
+    [68, 42, 0],
+    [118, 76, 5],
+    [94, 118, 11],
+    [164, 58, 16],
+    [224, 92, 3],
+    [268, 66, 9],
+    [308, 108, 14],
+    [378, 74, 19],
   ]
   for (const [mx, my, ph] of motes) {
-    const driftX = Math.sin((tick + ph) * 0.06) * 5
-    const driftY = Math.cos((tick + ph) * 0.04) * 3
-    const alpha = 0.28 + 0.34 * Math.sin((tick + ph) * 0.14)
-    ctx.fillStyle = `rgba(255, 232, 174, ${alpha.toFixed(2)})`
+    const driftX = Math.sin((tick + ph) * 0.05) * 6 + ((tick + ph) % 40) * 0.14
+    const driftY = Math.cos((tick + ph) * 0.04) * 3 + ((tick + ph) % 40) * 0.10
+    const alpha = 0.34 + 0.36 * Math.sin((tick + ph) * 0.14)
+    ctx.fillStyle = `rgba(255, 252, 224, ${alpha.toFixed(2)})`
     ctx.fillRect(Math.round(mx + driftX + dxBg), Math.round(my + driftY + dyBg), 1, 1)
   }
 
-  // 3. Holographic foil glint sweeping diagonally across sleeved collector cards in right showcase
-  const cycle = tick % 90
-  if (cycle < 44) {
-    const p = cycle / 44
+  // 3. Subtle sparkle glints on the framed rare collector cards on the back wall (clear of Kain's head)
+  if (tick % 24 < 4) {
+    ctx.fillStyle = 'rgba(255, 252, 222, 0.88)'
+    ctx.fillRect(388 + dxBg, 102 + dyBg, 2, 2)
+  }
+  if ((tick + 12) % 28 < 4) {
+    ctx.fillStyle = 'rgba(200, 240, 255, 0.82)'
+    ctx.fillRect(102 + dxBg, 96 + dyBg, 2, 2)
+  }
+
+  // 4. Eerie occult shadow pulse when Kain gets serious or springs a trap (daytime-to-eerie contrast!)
+  if (tension >= 2 || trapActive) {
+    const pulse = 0.10 + Math.abs(Math.sin(tick * 0.14)) * (trapActive ? 0.18 : 0.10)
+    ctx.fillStyle = `rgba(38, 14, 58, ${pulse.toFixed(2)})`
+    ctx.fillRect(0, 0, 480, 210)
+  }
+}
+
+/**
+ * Animated optical FX for KAIN's foreground glass showcase checkout counter (table_kain_showcase.png):
+ *  - Subtle sweeping daylight sheen across the plate glass (low alpha so coins stay crystal clear)
+ *  - Occasional 2x2 holographic sparkles on sleeved rare cards beneath the glass (outside coin hitboxes)
+ *  - Tiny blinking power/display indicator dot on the vintage mechanical cash register
+ */
+export function drawShowcaseCounterFx(
+  ctx: CanvasRenderingContext2D,
+  tick: number,
+  dxTbl: number,
+  dyTbl: number,
+  tension: number,
+  trapActive: boolean,
+): void {
+  // 1. Subtle diagonal daylight reflection glint sweeping smoothly across glass pane
+  const cycle = tick % 120
+  if (cycle < 52) {
+    const p = cycle / 52
     ctx.save()
     ctx.beginPath()
-    ctx.rect(342 + dxBg, 160 + dyBg, 132, 62)
+    ctx.rect(18 + dxTbl, 210 + dyTbl, 444, 192)
     ctx.clip()
-    const gx = 330 + p * 168 + dxBg
-    ctx.fillStyle = 'rgba(255, 250, 210, 0.20)'
+    const gx = -40 + p * 560 + dxTbl
+    ctx.fillStyle = 'rgba(255, 255, 246, 0.09)'
     ctx.beginPath()
-    ctx.moveTo(gx, 156 + dyBg)
-    ctx.lineTo(gx + 11, 156 + dyBg)
-    ctx.lineTo(gx - 12, 224 + dyBg)
-    ctx.lineTo(gx - 23, 224 + dyBg)
+    ctx.moveTo(gx, 210 + dyTbl)
+    ctx.lineTo(gx + 22, 210 + dyTbl)
+    ctx.lineTo(gx - 54, 402 + dyTbl)
+    ctx.lineTo(gx - 76, 402 + dyTbl)
     ctx.closePath()
     ctx.fill()
     ctx.restore()
   }
 
-  // 4. Tiny sparkle glints on glass-encased rare cards
-  if (tick % 16 < 4) {
-    ctx.fillStyle = 'rgba(255, 248, 214, 0.85)'
-    ctx.fillRect(380 + dxBg, 184 + dyBg, 2, 2)
-  }
-  if ((tick + 8) % 18 < 4) {
-    ctx.fillStyle = 'rgba(182, 232, 255, 0.82)'
-    ctx.fillRect(416 + dxBg, 192 + dyBg, 2, 2)
+  // 2. Subtle holographic foil sparkles on sleeved cards under the glass (safe outside coin/slot zones)
+  const cardGlints: ReadonlyArray<[number, number, string, number]> = [
+    [118, 252, 'rgba(255, 250, 218, 0.85)', 0],
+    [378, 250, 'rgba(196, 242, 255, 0.84)', 14],
+    [426, 304, 'rgba(255, 238, 178, 0.82)', 29],
+    [54, 308, 'rgba(210, 248, 255, 0.82)', 43],
+  ]
+  for (const [cx, cy, col, ph] of cardGlints) {
+    const m = (tick + ph) % 44
+    if (m < 4) {
+      ctx.fillStyle = col
+      ctx.fillRect(Math.round(cx + dxTbl), Math.round(cy + dyTbl), 2, 2)
+    }
   }
 
-  // 5. Eerie occult shadow pulse when Kain gets serious or springs a trap
-  if (tension >= 2 || trapActive) {
-    const pulse = 0.08 + Math.abs(Math.sin(tick * 0.14)) * (trapActive ? 0.14 : 0.08)
-    ctx.fillStyle = `rgba(38, 14, 58, ${pulse.toFixed(2)})`
-    ctx.fillRect(0, 0, 480, 236)
+  // 3. Living blinking LED indicator dot on the vintage cash register bezel
+  const ledX = Math.round(424 + dxTbl)
+  const ledY = Math.round(152 + dyTbl)
+  const blink = trapActive ? tick % 6 < 3 : tick % 24 < 18
+  if (blink) {
+    ctx.fillStyle = trapActive || tension >= 3 ? '#ff4460' : '#7dffaa'
+    ctx.fillRect(ledX, ledY, 2, 2)
   }
 }
