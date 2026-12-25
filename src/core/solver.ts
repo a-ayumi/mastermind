@@ -287,6 +287,47 @@ export class CandidateTracker {
     this.remainingCount = writeIdx
     return this.getStats()
   }
+
+  /**
+   * Computes which colors are logically impossible across all remaining valid candidates:
+   *  - eliminatedColors: colors that appear in ZERO remaining candidates (100% not in secret)
+   *  - eliminatedForSlot: colors that appear in ZERO remaining candidates at `selectedSlot`
+   * Returns empty arrays if no turns have been played or search space is unenumerated.
+   */
+  getLogicalElimination(selectedSlot: number): {
+    readonly eliminatedColors: readonly ColorId[]
+    readonly eliminatedForSlot: readonly ColorId[]
+  } {
+    if (!this.exact || this.candidates === null || this.candidates.length === 0) {
+      return { eliminatedColors: [], eliminatedForSlot: [] }
+    }
+    const { codeLength: len, colorCount: base } = this.config
+    const seenAnywhere = new Uint8Array(base)
+    const seenInSlot = new Uint8Array(base)
+    const buf = new Uint8Array(len)
+    const validSlot = Number.isInteger(selectedSlot) && selectedSlot >= 0 && selectedSlot < len
+
+    for (let idx = 0; idx < this.candidates.length; idx++) {
+      decodeIntoUint8(this.candidates[idx]!, len, base, buf)
+      for (let pos = 0; pos < len; pos++) {
+        seenAnywhere[buf[pos]!] = 1
+      }
+      if (validSlot) {
+        seenInSlot[buf[selectedSlot]!] = 1
+      }
+    }
+
+    const eliminatedColors: ColorId[] = []
+    const eliminatedForSlot: ColorId[] = []
+    for (let c = 0; c < base; c++) {
+      if (seenAnywhere[c] === 0) {
+        eliminatedColors.push(c)
+      } else if (validSlot && seenInSlot[c] === 0) {
+        eliminatedForSlot.push(c)
+      }
+    }
+    return { eliminatedColors, eliminatedForSlot }
+  }
 }
 
 function getUnlockedColors(colorCount: number, lockedColors: readonly ColorId[]): ColorId[] {

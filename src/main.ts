@@ -47,9 +47,12 @@ import {
   evaluateDealerReaction,
   getDealerSpriteUrl,
   isValidDealerId,
+  pickCoinActionChatter,
+  pickIdleDealerChatter,
 } from './ui/dealer.ts'
-import type { DealerId, DealerMood, DealerReaction } from './ui/dealer.ts'
+import type { CoinChatterKind, DealerId, DealerMood, DealerReaction } from './ui/dealer.ts'
 import { createTrapIconSvg } from './ui/props.ts'
+import { GameSoundEngine } from './ui/sound.ts'
 import { StageRenderer } from './ui/stageCanvas.ts'
 import type { PreloadEntry, StageInteractiveLayout } from './ui/stageCanvas.ts'
 
@@ -62,14 +65,29 @@ interface VisualPrefs {
   crt: boolean
   dealerId: DealerId
   coinFaceStyle: CoinFaceStyle
+  assistElimination: boolean
+  bgmEnabled: boolean
+  seEnabled: boolean
 }
 
 const VALID_PALETTE_MODES: ReadonlySet<string> = new Set(['auto', ...STAGE_PALETTE_IDS])
 
+function defaultVisualPrefs(): VisualPrefs {
+  return {
+    paletteMode: 'auto',
+    crt: true,
+    dealerId: 'valenti',
+    coinFaceStyle: 'soul',
+    assistElimination: true,
+    bgmEnabled: true,
+    seEnabled: true,
+  }
+}
+
 function loadVisualPrefs(): VisualPrefs {
   try {
     const raw = window.localStorage.getItem(VISUAL_PREFS_KEY)
-    if (!raw) return { paletteMode: 'auto', crt: true, dealerId: 'valenti', coinFaceStyle: 'soul' }
+    if (!raw) return defaultVisualPrefs()
     const parsed = JSON.parse(raw) as Partial<VisualPrefs>
     const paletteMode =
       typeof parsed.paletteMode === 'string' && VALID_PALETTE_MODES.has(parsed.paletteMode)
@@ -80,9 +98,13 @@ function loadVisualPrefs(): VisualPrefs {
     const coinFaceStyle: CoinFaceStyle = isValidCoinFaceStyle(parsed.coinFaceStyle)
       ? parsed.coinFaceStyle
       : 'soul'
-    return { paletteMode, crt, dealerId, coinFaceStyle }
+    const assistElimination =
+      typeof parsed.assistElimination === 'boolean' ? parsed.assistElimination : true
+    const bgmEnabled = typeof parsed.bgmEnabled === 'boolean' ? parsed.bgmEnabled : true
+    const seEnabled = typeof parsed.seEnabled === 'boolean' ? parsed.seEnabled : true
+    return { paletteMode, crt, dealerId, coinFaceStyle, assistElimination, bgmEnabled, seEnabled }
   } catch {
-    return { paletteMode: 'auto', crt: true, dealerId: 'valenti', coinFaceStyle: 'soul' }
+    return defaultVisualPrefs()
   }
 }
 
@@ -216,6 +238,9 @@ const dealerSelectorEl = getEl<HTMLDivElement>('dealer-selector')
 const coinStyleStripEl = getEl<HTMLDivElement>('coin-style-strip')
 const paletteStripEl = getEl<HTMLDivElement>('palette-strip')
 const toggleCrtEl = getEl<HTMLInputElement>('toggle-crt')
+const toggleAssistEl = getEl<HTMLInputElement>('toggle-assist')
+const toggleBgmEl = getEl<HTMLInputElement>('toggle-bgm')
+const toggleSeEl = getEl<HTMLInputElement>('toggle-se')
 
 const secretRowEl = getEl<HTMLElement>('secret-row')
 
@@ -307,6 +332,53 @@ let trapDraftSlot = 0
 let trapDraftColor: ColorId | null = null
 let aiAutoTimer: number | null = null
 let lastDealerReaction: DealerReaction | null = null
+let banterOverrideLine: string | null = null
+let lastSpokenLine = ''
+let lastInteractionAt = Date.now()
+let coinChatterCooldown = 0
+
+const soundEngine = new GameSoundEngine()
+soundEngine.setBgmEnabled(visualPrefs.bgmEnabled)
+soundEngine.setSeEnabled(visualPrefs.seEnabled)
+
+function unlockAudioOnce(): void {
+  soundEngine.unlock()
+}
+window.addEventListener('pointerdown', unlockAudioOnce, { passive: true })
+window.addEventListener('keydown', unlockAudioOnce, { passive: true })
+
+function triggerActionBanter(kind: CoinChatterKind): void {
+  lastInteractionAt = Date.now()
+  if (forcedMood !== null) return
+  if (kind === 'place' && coinChatterCooldown > 0) {
+    coinChatterCooldown -= 1
+    return
+  }
+  if (kind === 'place') coinChatterCooldown = 1
+  const line = pickCoinActionChatter(visualPrefs.dealerId, kind, lastSpokenLine)
+  banterOverrideLine = line
+  lastSpokenLine = line
+  dealerSpeechEl.textContent = `「${line}」`
+}
+
+function submitTurnWithAudio(): void {
+  forcedMood = null
+  banterOverrideLine = null
+  lastInteractionAt = Date.now()
+  const entry = engine.submitGuess()
+  if (entry) {
+    const next = engine.getState()
+    if (next.status === 'won') {
+      soundEngine.playVictory()
+    } else if (next.status === 'lost') {
+      soundEngine.playDefeat()
+    } else if (entry.triggeredTraps.length > 0) {
+      soundEngine.playTrapTrigger()
+    } else {
+      soundEngine.playTurnSubmit(entry.feedback.hits, entry.feedback.blows)
+    }
+  }
+}
 
 const stageRenderer = new StageRenderer(
   stageCanvasEl,
@@ -319,30 +391,69 @@ const stageRenderer = new StageRenderer(
     onSelectSlot: (slotIndex) => {
       const s = engine.getState()
       if (s.role !== 'breaker' || s.status !== 'playing') return
+      lastInteractionAt = Date.now()
       if (s.currentGuess[slotIndex] !== null) {
+        soundEngine.playCoinRemove(visualPrefs.dealerId)
         engine.setSlot(slotIndex, null)
         engine.selectSlot(slotIndex)
+        triggerActionBanter('remove')
       } else {
+        soundEngine.playButtonClick(visualPrefs.dealerId)
         engine.selectSlot(slotIndex)
       }
     },
     onPickColor: (colorId) => {
       forcedMood = null
+      soundEngine.playCoinPlace(visualPrefs.dealerId)
       engine.pushColor(colorId)
+      const after = engine.getState()
+      const filled = after.currentGuess.every((c) => c !== null)
+      triggerActionBanter(filled ? 'ready' : 'place')
     },
-    onBackspace: () => engine.backspace(),
-    onClear: () => engine.clearCurrentGuess(),
-    onCopyLast: () => engine.copyLastGuess(),
+    onBackspace: () => {
+      soundEngine.playCoinRemove(visualPrefs.dealerId)
+      engine.backspace()
+      triggerActionBanter('remove')
+    },
+    onClear: () => {
+      soundEngine.playButtonClick(visualPrefs.dealerId)
+      engine.clearCurrentGuess()
+      triggerActionBanter('remove')
+    },
+    onCopyLast: () => {
+      soundEngine.playButtonClick(visualPrefs.dealerId)
+      engine.copyLastGuess()
+      triggerActionBanter('ready')
+    },
     onSubmit: () => {
-      forcedMood = null
-      engine.submitGuess()
+      submitTurnWithAudio()
     },
     onPlayAgain: () => {
       forcedMood = null
+      banterOverrideLine = null
+      lastInteractionAt = Date.now()
+      soundEngine.playButtonClick(visualPrefs.dealerId)
       engine.startNewGame()
     },
   },
 )
+
+// Spontaneous idle dealer chatter every ~8.5s while the player is thinking
+window.setInterval(() => {
+  const s = engine.getState()
+  if (s.role !== 'breaker' || s.status !== 'playing' || forcedMood !== null) return
+  if (!modalSettings.hidden || !modalGallery.hidden || !modalStats.hidden) return
+  if (Date.now() - lastInteractionAt < 8500) return
+  const line = pickIdleDealerChatter(
+    visualPrefs.dealerId,
+    lastDealerReaction?.tension ?? 0,
+    lastSpokenLine,
+  )
+  banterOverrideLine = line
+  lastSpokenLine = line
+  lastInteractionAt = Date.now()
+  dealerSpeechEl.textContent = `「${line}」`
+}, 2500)
 
 function stopAiAuto(): void {
   if (aiAutoTimer !== null) {
@@ -368,6 +479,8 @@ function setDealer(dealerId: DealerId, triggerFlash = true): void {
   visualPrefs = { ...visualPrefs, dealerId }
   saveVisualPrefs(visualPrefs)
   forcedMood = null
+  banterOverrideLine = null
+  lastInteractionAt = Date.now()
   render(engine.getState(), triggerFlash)
   if (!modalGallery.hidden) renderGalleryModal()
 }
@@ -476,13 +589,18 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
   document.body.dataset.palette = effectivePalette
   crtStageEl.classList.toggle('is-crt', visualPrefs.crt)
   toggleCrtEl.checked = visualPrefs.crt
+  toggleAssistEl.checked = visualPrefs.assistElimination
+  toggleBgmEl.checked = visualPrefs.bgmEnabled
+  toggleSeEl.checked = visualPrefs.seEnabled
+
+  soundEngine.setStageContext(reaction.dealerId, reaction.tension)
 
   dealerStageEl.dataset.dealer = reaction.dealerId
   dealerStageEl.dataset.mood = reaction.mood
   const stageLabelByDealer: Record<string, string> = {
-    valenti: 'カイロ・バー賭卓とヴァレンティ',
-    aurelius: 'VHSデッキのトゥーン・ワールドとアウレリウス',
-    kain: '無人のカードショップとカイン',
+    valenti: '砂漠の酒場・賭卓とヴァレンティ',
+    aurelius: 'VHSデッキの幻想シアターとアウレリウス',
+    kain: '昼下がりのボードゲームショップとカイン',
   }
   dealerStageEl.setAttribute(
     'aria-label',
@@ -491,12 +609,21 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
   dealerNameLabelEl.textContent = reaction.dealerName
   dealerMoodTagEl.textContent = forcedMood !== null ? `試見:${reaction.moodLabel}` : reaction.moodLabel
   dealerRoleLabelEl.textContent =
-    state.role === 'maker' ? '挑戦ギャンブラー' : '出題ディーラー'
-  dealerSpeechEl.textContent = `「${reaction.line}」`
+    state.role === 'maker' ? '挑戦チャレンジャー' : '出題ディーラー'
+  const spokenLine =
+    forcedMood === null && state.status === 'playing' && banterOverrideLine !== null
+      ? banterOverrideLine
+      : reaction.line
+  lastSpokenLine = spokenLine
+  dealerSpeechEl.textContent = `「${spokenLine}」`
 
   renderDealerSelector()
   renderCoinStyleStrip()
   renderPaletteStrip()
+
+  const elim = visualPrefs.assistElimination
+    ? engine.getLogicalElimination(state.selectedSlot)
+    : { eliminatedColors: [], eliminatedForSlot: [] }
 
   stageRenderer.update(
     {
@@ -506,6 +633,9 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
       gameState: state,
       parallaxEnabled: true,
       forcedMood,
+      assistElimination: visualPrefs.assistElimination,
+      eliminatedColors: elim.eliminatedColors,
+      eliminatedForSlot: elim.eliminatedForSlot,
     },
     { triggerFlash },
   )
@@ -1324,11 +1454,27 @@ function closeStatsModal(): void {
 document.addEventListener('dblclick', (e) => e.preventDefault())
 window.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false })
 
-// Wire CRT toggle
+// Wire CRT / Assist / Sound toggles
 toggleCrtEl.addEventListener('change', () => {
   visualPrefs = { ...visualPrefs, crt: toggleCrtEl.checked }
   saveVisualPrefs(visualPrefs)
   crtStageEl.classList.toggle('is-crt', visualPrefs.crt)
+})
+toggleAssistEl.addEventListener('change', () => {
+  visualPrefs = { ...visualPrefs, assistElimination: toggleAssistEl.checked }
+  saveVisualPrefs(visualPrefs)
+  render(engine.getState(), false)
+})
+toggleBgmEl.addEventListener('change', () => {
+  visualPrefs = { ...visualPrefs, bgmEnabled: toggleBgmEl.checked }
+  saveVisualPrefs(visualPrefs)
+  soundEngine.setBgmEnabled(visualPrefs.bgmEnabled)
+})
+toggleSeEl.addEventListener('change', () => {
+  visualPrefs = { ...visualPrefs, seEnabled: toggleSeEl.checked }
+  saveVisualPrefs(visualPrefs)
+  soundEngine.setSeEnabled(visualPrefs.seEnabled)
+  if (visualPrefs.seEnabled) soundEngine.playButtonClick(visualPrefs.dealerId)
 })
 
 // Wire Role bar (inside Settings)
@@ -1350,17 +1496,21 @@ btnBackspace.addEventListener('click', () => engine.backspace())
 btnClear.addEventListener('click', () => engine.clearCurrentGuess())
 btnCopyLast.addEventListener('click', () => engine.copyLastGuess())
 btnSubmit.addEventListener('click', () => {
-  forcedMood = null
-  engine.submitGuess()
+  submitTurnWithAudio()
 })
 btnGiveUp.addEventListener('click', () => {
   forcedMood = null
+  banterOverrideLine = null
+  soundEngine.playDefeat()
   engine.giveUp()
   closeSettingsModal()
 })
 btnNewGame.addEventListener('click', () => {
   stopAiAuto()
   forcedMood = null
+  banterOverrideLine = null
+  lastInteractionAt = Date.now()
+  soundEngine.playButtonClick(visualPrefs.dealerId)
   engine.startNewGame()
   closeSettingsModal()
 })

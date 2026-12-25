@@ -1,7 +1,7 @@
 {
-  "name": "MASTERMIND — 荒廃カイロ賭卓の読み合い",
-  "short_name": "MASTERMIND",
-  "description": "荒廃カイロの賭卓で3人のディーラーと読み合う、レトロ・ドット絵マスターマインド",
+  "name": "CODE GAMBIT — 卓上の心理推理戦",
+  "short_name": "CODE GAMBIT",
+  "description": "3人の個性派ディーラーと罠・心理戦で読み合う、レトロ・ドット絵の色当て推理パズル",
   "start_url": "./",
   "display": "standalone",
   "orientation": "portrait",

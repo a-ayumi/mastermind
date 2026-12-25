@@ -273,6 +273,16 @@ export class MastermindEngine {
     return this.stats
   }
 
+  getLogicalElimination(slotIndex: number = this.selectedSlot): {
+    readonly eliminatedColors: readonly ColorId[]
+    readonly eliminatedForSlot: readonly ColorId[]
+  } {
+    if (this.role !== 'breaker' || this.status !== 'playing' || this.history.length === 0) {
+      return { eliminatedColors: [], eliminatedForSlot: [] }
+    }
+    return this.tracker.getLogicalElimination(slotIndex)
+  }
+
   getSecret(): readonly ColorId[] {
     if (this.role === 'maker' && this.phase === 'setup') {
       return this.setupSecret.filter((c): c is ColorId => c !== null)

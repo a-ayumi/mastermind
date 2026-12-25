@@ -177,4 +177,21 @@ describe('huge custom config (> 100k space)', () => {
       reason: '1桁目の正解の色を開示しました',
     })
   })
+
+  it('computes globally eliminated and slot-eliminated colors accurately', () => {
+    const config = PRESETS.normal.config
+    const tracker = new CandidateTracker(config)
+    // Guessing [0, 0, 1, 1] with 0 hits & 0 blows eliminates colors 0 and 1 globally
+    tracker.applyGuess([0, 0, 1, 1], { hits: 0, blows: 0 })
+    const elim1 = tracker.getLogicalElimination(0)
+    expect(elim1.eliminatedColors).toEqual([0, 1])
+    expect(elim1.eliminatedForSlot).toEqual([])
+
+    // Guessing [2, 3, 4, 5] with 0 hits & 4 blows eliminates color 2 from slot 0 (but not globally)
+    tracker.applyGuess([2, 3, 4, 5], { hits: 0, blows: 4 })
+    const elim2 = tracker.getLogicalElimination(0)
+    expect(elim2.eliminatedColors).toEqual([0, 1])
+    expect(elim2.eliminatedForSlot).toContain(2)
+    expect(elim2.eliminatedForSlot).not.toContain(3)
+  })
 })

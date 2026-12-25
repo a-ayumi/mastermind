@@ -764,3 +764,137 @@ export function evaluateDealerReaction(
 
   return buildReaction(dealerId, 'calm', 0, 'A', pickLine(script.breaker.calm, seedKey))
 }
+
+export type CoinChatterKind = 'place' | 'remove' | 'ready'
+
+const IDLE_CHATTER_CALM: Readonly<Record<DealerId, readonly string[]>> = {
+  valenti: [
+    'おっと、長考かな？ 氷が溶けちまう前にメダルを置きな。',
+    'フフ……顔に出てるぜ。どの色を切るか迷ってるな？',
+    '急ぎはしないさ。ただし迷うほど、俺の罠が美味しくなるがな。',
+    'グラスのミントが香ってきたな……さて、次の一手は？',
+    '裏の数字を数えてるのかい？ いい目だ、嫌いじゃないぜ。',
+    '手が止まったな。さっきのヒント、見落としてないかい？',
+  ],
+  aurelius: [
+    'ふふっ……再生テープは待ってくれますが、私は退屈が嫌いでしてね？',
+    'おや、手が止まりましたよ。私の幻想劇場に見惚れましたかな？',
+    'さあさあ、次のコマをどうぞ。最高に愉快な展開を用意していますよ。',
+    'うーん、慎重ですねぇ。もう少し大胆な一手を期待していたのですが。',
+    'チックタック……ビデオのカウンターだけが進んでいきますよ？',
+    '後ろの子たちも、あなたがメダルを置くのを今か今かと待っていますよ。',
+  ],
+  kain: [
+    'おいおい、考え込みすぎだぜ？ 店じまいになっちまうぞ。',
+    'ケケ……棚のレアカードでも気になってるのか？ 勝負に集中しな！',
+    'ボードゲームはテンポが命だぜ。ほら、サクッと駒を置きなよ。',
+    'おっ、今の沈黙……さては罠の読み合いで頭がパンクしたか？',
+    '昼下がりの静かな店内で、こっちはワクワクして待ってるんだぜ？',
+    'まだ手札は残ってるだろ。さっさと次のターンを見せてみな！',
+  ],
+}
+
+const IDLE_CHATTER_TENSE: Readonly<Record<DealerId, readonly string[]>> = {
+  valenti: [
+    '（……チッ、こいつ本当に見抜いてやがるのか……！？）',
+    'な、何をニヤニヤしてる……さっさと置けッ！',
+    '……まだだ、まだ俺の配置は完璧なはず……だよな……？',
+    '（汗が……いや、この店の暑さのせいだ……！）',
+  ],
+  aurelius: [
+    'お、おや……ずいぶんと自信ありげな沈黙ですね……？',
+    '（まずい……このまま当てられたら、せっかくの録画が台無しです……！）',
+    'ま、待ってください、もう少し景色を楽しんでからでも……！',
+    'ふ、ふふ……まさか本当に見えているわけでは……ありませんよね？',
+  ],
+  kain: [
+    'チッ……なんだよその余裕のツラは！ さっさと置けよ！',
+    '（ヤバい、完全に論理で詰められてる……次で当てられるか！？）',
+    'お、おい！ そんなにジロジロ盤面を睨むなっての……！',
+    'クソッ、ボードゲーム勘が良すぎるんだよ、てめぇは……！',
+  ],
+}
+
+const ACTION_CHATTER: Readonly<Record<DealerId, Record<CoinChatterKind, readonly string[]>>> = {
+  valenti: {
+    place: [
+      'ほう、その色から入るかい。',
+      '悪くない置き方だ……だが罠はそこかもしれないぜ？',
+      'フフ、指先に迷いがないな。',
+      'なるほど、そう組んできたか。',
+    ],
+    remove: [
+      'おっと、今のを取り消すのかい？',
+      '迷いが出たな……直感を信じた方がよかったかもぜ？',
+      '引き戻したな。慎重なのは結構だがね。',
+    ],
+    ready: [
+      '出揃ったな。さあ、「決定」を押して勝負だ！',
+      'その4枚でいいのかい？ 覚悟が決まったら押すんだな。',
+      'クク……面白い並びだ。開けてやろうじゃないか。',
+    ],
+  },
+  aurelius: {
+    place: [
+      'ほぉ〜、そのメダルを選びますか！',
+      'おや、素敵なセンスですねぇ。',
+      'ふふっ、私の予想通りの展開ですよ。',
+      'さあ、あと少しで1シーン完成ですね。',
+    ],
+    remove: [
+      'おっと、テイク2ですか？ リテイクは歓迎ですよ。',
+      'あらら、今のカットはボツにしますか？',
+      '迷うお顔もなかなかチャーミングですねぇ。',
+    ],
+    ready: [
+      'キャストは揃いましたね！ さあ、再生ボタンを押してくださいな。',
+      '準備万端ですね？ それでは運命のフィルムを回しましょう！',
+      'ふふっ、その並びで決定ですか？ ワクワクしますねぇ。',
+    ],
+  },
+  kain: {
+    place: [
+      'おっ、その色か！ 悪くねぇ読みだぜ。',
+      'ケケ、そこに置くってことは……なるほどな？',
+      'へぇ、そっちのルートで攻めてくるか！',
+      'いい音で置くなぁ。さあ次はどう組む？',
+    ],
+    remove: [
+      'おっと、待ったアリかよ！ まあ置いただけなら許してやるぜ。',
+      'ビビって引っ込めたな？ 罠の匂いでもしたか？',
+      '考え直しか。ゲーマーは長考してナンボだからな。',
+    ],
+    ready: [
+      '全スロット埋まったな！ さあターン終了だ、「決定」を押せ！',
+      'その布陣で勝負か？ ケケ、受けて立ってやるぜ！',
+      'よし、答え合わせの時間だ。かかってきな！',
+    ],
+  },
+}
+
+function pickDifferentLine(pool: readonly string[], lastLine: string): string {
+  if (pool.length === 0) return lastLine
+  if (pool.length === 1) return pool[0]!
+  const filtered = pool.filter((l) => l !== lastLine)
+  const list = filtered.length > 0 ? filtered : pool
+  const idx = Math.floor(Math.random() * list.length)
+  return list[idx] ?? pool[0]!
+}
+
+export function pickIdleDealerChatter(
+  dealerId: DealerId,
+  tension: number,
+  lastLine: string,
+): string {
+  const bank = tension >= 2 ? IDLE_CHATTER_TENSE[dealerId] : IDLE_CHATTER_CALM[dealerId]
+  return pickDifferentLine(bank, lastLine)
+}
+
+export function pickCoinActionChatter(
+  dealerId: DealerId,
+  kind: CoinChatterKind,
+  lastLine: string,
+): string {
+  const bank = ACTION_CHATTER[dealerId][kind]
+  return pickDifferentLine(bank, lastLine)
+}

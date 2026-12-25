@@ -55,6 +55,9 @@ export interface StageSnapshot {
   readonly gameState: GameState
   readonly parallaxEnabled: boolean
   readonly forcedMood: DealerMood | null
+  readonly assistElimination?: boolean
+  readonly eliminatedColors?: readonly ColorId[]
+  readonly eliminatedForSlot?: readonly ColorId[]
 }
 
 export interface StageInteractionHandlers {
@@ -1111,10 +1114,16 @@ export class StageRenderer {
       })
     }
 
+    const assistOn = Boolean(this.snapshot?.assistElimination) && state.role === 'breaker' && state.status === 'playing' && state.history.length > 0
+    const elimGlobalSet = assistOn ? new Set<ColorId>(this.snapshot?.eliminatedColors ?? []) : new Set<ColorId>()
+    const elimSlotSet = assistOn ? new Set<ColorId>(this.snapshot?.eliminatedForSlot ?? []) : new Set<ColorId>()
+
     for (const spot of spots) {
       const cid = spot.colorId
       const isLocked = lockedSet.has(cid)
       const isDupBlocked = dupUsedSet.has(cid)
+      const isElimGlobal = elimGlobalSet.has(cid)
+      const isElimSlot = !isElimGlobal && elimSlotSet.has(cid)
       const hasColorTrapHint = colorHintSet.has(cid)
       const isHov =
         state.role === 'breaker' &&
@@ -1128,14 +1137,36 @@ export class StageRenderer {
         const isTop = h === spot.stackHeight - 1
         const lift = isTop ? (isPressed ? 2 : isHov ? -4 : 0) : 0
         const my = spot.cy - h * 6.5 + lift
-        if (isDupBlocked && isTop) this.ctx.globalAlpha = 0.45
+        const dimTop = isTop && (isDupBlocked || isElimGlobal)
+        if (dimTop) this.ctx.globalAlpha = isElimGlobal ? 0.38 : 0.45
         drawTableMedallion(this.ctx, cid, spot.cx, my, spot.rx, spot.ry, 10.5, {
           locked: isTop && isLocked,
           highlight: isTop && isHov,
           numeral: isTop ? String(cid + 1) : '',
           faceStyle,
         })
-        if (isDupBlocked && isTop) this.ctx.globalAlpha = 1
+        if (dimTop) this.ctx.globalAlpha = 1
+
+        // Logical assist markers (toggleable in Settings): global ✕ or current-slot −
+        if (isTop && !isLocked && (isElimGlobal || isElimSlot)) {
+          const bx = Math.round(spot.cx + spot.rx - 7)
+          const by = Math.round(my - spot.ry + 1)
+          this.ctx.fillStyle = '#09060d'
+          this.ctx.fillRect(bx - 1, by - 1, 11, 11)
+          this.ctx.fillStyle = isElimGlobal ? '#a82638' : '#4a5568'
+          this.ctx.fillRect(bx, by, 9, 9)
+          this.ctx.fillStyle = '#fff5e6'
+          if (isElimGlobal) {
+            // Crisp 5x5 pixel X mark ("not in answer")
+            for (let k = 0; k < 5; k++) {
+              this.ctx.fillRect(bx + 2 + k, by + 2 + k, 1, 1)
+              this.ctx.fillRect(bx + 6 - k, by + 2 + k, 1, 1)
+            }
+          } else {
+            // Crisp horizontal dash ("not in this slot")
+            this.ctx.fillRect(bx + 2, by + 4, 5, 1)
+          }
+        }
 
         // Telegraphed crimson/gold danger glint above color-hinted antique coin
         if (isTop && hasColorTrapHint && !isLocked && (this.tick % 16 < 10)) {
