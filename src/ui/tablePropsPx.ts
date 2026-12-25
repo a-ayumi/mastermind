@@ -1,4 +1,5 @@
 import type { TrapHint, TriggeredTrapEvent } from '../core/index.ts'
+import type { DealerId } from './dealer.ts'
 import { getPaletteColor } from './palette.ts'
 
 /**
@@ -991,8 +992,11 @@ export interface TableActionButtonRect {
 }
 
 /**
- * Draws crisp 1px retro brass/velvet tabletop action buttons along the front marble rim
- * so Breaker gameplay is 100% playable inside the 480x360 stage canvas.
+ * Draws crisp 1px per-dealer diegetic tabletop action controls along the front rim
+ * so Breaker gameplay is 100% playable inside the 480x448 stage canvas:
+ *  - valenti:  engraved antique brass & burgundy-velvet tavern plaques with corner rivets
+ *  - aurelius: molded 1990s VHS VCR / remote physical plastic keys with transport symbols & LED
+ *  - kain:     beveled wooden/ivory board-game tile tokens with corner diamond pips
  */
 export function drawTableActionButtons(
   ctx: CanvasRenderingContext2D,
@@ -1001,6 +1005,7 @@ export function drawTableActionButtons(
   pressedId: TableActionId | null,
   accentHex: string,
   tick: number,
+  dealerId: DealerId = 'valenti',
 ): void {
   if (buttons.length === 0) return
 
@@ -1012,17 +1017,171 @@ export function drawTableActionButtons(
     const isHov = hoveredId === b.id && !b.disabled
     const isPrs = pressedId === b.id && !b.disabled
     const py = b.y + (isPrs ? 1 : 0)
+    const pulse = Boolean(b.readyGlow && tick % 12 < 6)
 
-    // Drop shadow under brass plaque
+    if (dealerId === 'aurelius') {
+      // === AURELIUS: 1990s VHS VCR / Remote physical molded plastic keys ===
+      // Recessed bezel slot shadow
+      ctx.fillStyle = '#090910'
+      ctx.fillRect(b.x - 1, b.y - 1, b.w + 2, b.h + 3)
+
+      // 3D lower keycap skirt (sinks 1px when pressed)
+      const skirtCol = b.disabled ? '#181a22' : b.primary ? '#223830' : '#1b1d28'
+      ctx.fillStyle = skirtCol
+      ctx.fillRect(b.x, py + 2, b.w, b.h - 2)
+
+      // Outer molded rim
+      const rimCol = b.disabled
+        ? '#2d303c'
+        : b.primary
+          ? pulse || isHov
+            ? '#7dffb0'
+            : '#49cc82'
+          : isHov
+            ? '#9aa8cc'
+            : '#5c6278'
+      ctx.fillStyle = rimCol
+      ctx.fillRect(b.x, py, b.w, b.h - 2)
+
+      // Keycap top surface
+      const topCol = b.disabled
+        ? '#22242e'
+        : b.primary
+          ? isHov || pulse
+            ? '#24523b'
+            : '#1c402f'
+          : isHov
+            ? '#42475a'
+            : '#313545'
+      ctx.fillStyle = topCol
+      ctx.fillRect(b.x + 1, py + 1, b.w - 2, b.h - 4)
+
+      // Crisp top specular plastic ridge
+      if (!b.disabled) {
+        ctx.fillStyle = b.primary ? '#86ffc0' : '#7b849e'
+        ctx.fillRect(b.x + 2, py + 1, b.w - 4, 1)
+      }
+
+      // Glowing green VCR status LED dot on primary [▶ 決定] key
+      if (b.primary) {
+        const ledCol = b.disabled ? '#26382f' : pulse ? '#b8ffd6' : '#4dff91'
+        ctx.fillStyle = '#0a120e'
+        ctx.fillRect(b.x + 8, py + Math.floor(b.h / 2) - 3, 5, 5)
+        ctx.fillStyle = ledCol
+        ctx.fillRect(b.x + 9, py + Math.floor(b.h / 2) - 2, 3, 3)
+      }
+
+      const vcrLabel =
+        b.id === 'backspace'
+          ? '◀◀ 戻す'
+          : b.id === 'clear'
+            ? '■ クリア'
+            : b.id === 'copy'
+              ? '↻ 前回'
+              : b.id === 'submit'
+                ? '▶ 決 定'
+                : `▶ ${b.label}`
+
+      ctx.font = b.primary
+        ? '900 12.5px "Courier New", "Hiragino Sans", monospace'
+        : '800 10.5px "Courier New", "Hiragino Sans", monospace'
+      const tx = Math.round(b.x + b.w / 2 + (b.primary ? 4 : 0))
+      const ty = Math.round(py + (b.h - 2) / 2 + 0.5)
+      ctx.fillStyle = '#07080d'
+      ctx.fillText(vcrLabel, tx + 1, ty + 1)
+      ctx.fillStyle = b.disabled
+        ? '#606678'
+        : b.primary
+          ? '#d8ffe8'
+          : isHov
+            ? '#ffffff'
+            : '#d6deef'
+      ctx.fillText(vcrLabel, tx, ty)
+      continue
+    }
+
+    if (dealerId === 'kain') {
+      // === KAIN: Beveled wooden / ivory board-game tile tokens ===
+      // Soft tabletop shadow under wooden game tile
+      ctx.fillStyle = 'rgba(22, 12, 6, 0.55)'
+      ctx.fillRect(b.x + 1, b.y + 2, b.w, b.h)
+
+      // Outer dark-walnut ink border
+      ctx.fillStyle = '#24150b'
+      ctx.fillRect(b.x, py, b.w, b.h)
+
+      // Thick wooden tile bevel edge (emerald/oak for secondary, rich gold-amber for primary)
+      const rimCol = b.disabled
+        ? '#6c563f'
+        : b.primary
+          ? pulse || isHov
+            ? '#ffe88a'
+            : '#d9a43c'
+          : isHov
+            ? '#4fa376'
+            : '#2f6e4e'
+      ctx.fillStyle = rimCol
+      ctx.fillRect(b.x + 1, py + 1, b.w - 2, b.h - 2)
+
+      // Inner dark groove separating tile rim from face
+      ctx.fillStyle = b.disabled ? '#4a3a2c' : b.primary ? '#5e3c10' : '#1c4230'
+      ctx.fillRect(b.x + 2, py + 2, b.w - 4, b.h - 4)
+
+      // Tile face (warm parchment ivory for secondary game chits, rich amber-gold for primary master tile)
+      const faceCol = b.disabled
+        ? '#8c7a64'
+        : b.primary
+          ? isHov || pulse
+            ? '#f0bc46'
+            : '#d69c2c'
+          : isHov
+            ? '#fff9e6'
+            : '#f2e6c9'
+      ctx.fillStyle = faceCol
+      ctx.fillRect(b.x + 3, py + 3, b.w - 6, b.h - 6)
+
+      // Crisp top ivory/gold sheen + bottom tile thickness shade
+      if (!b.disabled) {
+        ctx.fillStyle = b.primary ? '#fff3bd' : '#fffdf4'
+        ctx.fillRect(b.x + 3, py + 3, b.w - 6, 1)
+        ctx.fillStyle = b.primary ? '#a66e14' : '#d4c19a'
+        ctx.fillRect(b.x + 3, py + b.h - 4, b.w - 6, 1)
+      }
+
+      // Tiny board-game corner diamond pips inside tile corners
+      const pipCol = b.disabled ? '#635342' : b.primary ? '#6e420c' : '#2f6e4e'
+      ctx.fillStyle = pipCol
+      ctx.fillRect(b.x + 5, py + 5, 2, 2)
+      ctx.fillRect(b.x + b.w - 7, py + 5, 2, 2)
+      ctx.fillRect(b.x + 5, py + b.h - 7, 2, 2)
+      ctx.fillRect(b.x + b.w - 7, py + b.h - 7, 2, 2)
+
+      // Crisp board-game serif/bold label
+      ctx.font = b.primary
+        ? '900 13px "Hiragino Mincho ProN", "Noto Serif JP", serif'
+        : '900 11.5px "Hiragino Sans", "Noto Sans JP", sans-serif'
+      const tx = Math.round(b.x + b.w / 2)
+      const ty = Math.round(py + b.h / 2 + 0.5)
+      if (!b.disabled) {
+        ctx.fillStyle = b.primary ? 'rgba(255, 245, 200, 0.55)' : 'rgba(255, 255, 255, 0.65)'
+        ctx.fillText(b.label, tx, ty + 1)
+      }
+      ctx.fillStyle = b.disabled
+        ? '#524334'
+        : b.primary
+          ? '#241406'
+          : '#23160c'
+      ctx.fillText(b.label, tx, ty)
+      continue
+    }
+
+    // === VALENTI: Engraved antique brass & burgundy-velvet tavern plaques with corner rivets ===
     ctx.fillStyle = 'rgba(7, 4, 12, 0.72)'
     ctx.fillRect(b.x + 1, b.y + 2, b.w, b.h)
 
-    // Outer jet-black ink border
     ctx.fillStyle = '#09060d'
     ctx.fillRect(b.x, py, b.w, b.h)
 
-    // Beveled brass rim
-    const pulse = b.readyGlow && (tick % 12 < 6)
     const rimColor = b.disabled
       ? '#4b4036'
       : b.primary
@@ -1031,48 +1190,52 @@ export function drawTableActionButtons(
           : '#f0c65a'
         : isHov
           ? accentHex
-          : '#b48a45'
+          : '#c4984c'
     ctx.fillStyle = rimColor
     ctx.fillRect(b.x + 1, py + 1, b.w - 2, b.h - 2)
 
-    // Inner bevel shadow
-    ctx.fillStyle = '#18101c'
+    ctx.fillStyle = '#180d12'
     ctx.fillRect(b.x + 2, py + 2, b.w - 4, b.h - 4)
 
-    // Face fill
     const faceColor = b.disabled
-      ? '#211b24'
+      ? '#211b20'
       : b.primary
         ? isHov || pulse
           ? '#d69d2c'
           : '#b87d1e'
         : isHov
-          ? '#362742'
-          : '#241a2e'
+          ? '#4a1d26'
+          : '#32141b'
     ctx.fillStyle = faceColor
     ctx.fillRect(b.x + 3, py + 3, b.w - 6, b.h - 6)
 
-    // Top 1px inner sheen
     if (!b.disabled) {
-      ctx.fillStyle = b.primary ? '#ffe899' : '#6b537d'
+      ctx.fillStyle = b.primary ? '#ffe899' : '#78343e'
       ctx.fillRect(b.x + 3, py + 3, b.w - 6, 1)
     }
 
-    // Crisp label
+    // Corner antique brass rivets matching the marble table rim
+    const rivetCol = b.disabled ? '#4b4036' : b.primary ? '#fff2b0' : '#d8ad5a'
+    ctx.fillStyle = rivetCol
+    ctx.fillRect(b.x + 4, py + 4, 2, 2)
+    ctx.fillRect(b.x + b.w - 6, py + 4, 2, 2)
+    ctx.fillRect(b.x + 4, py + b.h - 6, 2, 2)
+    ctx.fillRect(b.x + b.w - 6, py + b.h - 6, 2, 2)
+
     ctx.font = b.primary
-      ? '900 13px "Hiragino Sans", "Noto Sans JP", sans-serif'
-      : '800 11.5px "Hiragino Sans", "Noto Sans JP", sans-serif'
+      ? '900 13px "Hiragino Mincho ProN", "Noto Serif JP", serif'
+      : '800 11.5px "Hiragino Mincho ProN", "Noto Serif JP", serif'
     const tx = Math.round(b.x + b.w / 2)
     const ty = Math.round(py + b.h / 2 + 0.5)
     ctx.fillStyle = '#09060d'
     ctx.fillText(b.label, tx + 1, ty + 1)
     ctx.fillStyle = b.disabled
-      ? '#6e6472'
+      ? '#6e646c'
       : b.primary
         ? '#140c04'
         : isHov
           ? '#fff6d1'
-          : '#e6d8be'
+          : '#efe0c2'
     ctx.fillText(b.label, tx, ty)
   }
 

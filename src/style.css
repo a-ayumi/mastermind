@@ -96,7 +96,7 @@ label,
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 4px 6px calc(8px + env(safe-area-inset-bottom, 0px));
   gap: 8px;
 }
 
@@ -162,13 +162,13 @@ label,
   font-family: var(--font-mono);
 }
 
-/* Mobile-First Single-Column Workspace */
+/* Mobile-First Seamless Single-Column World */
 .play-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 8px;
-  flex: 1;
+  gap: 0;
+  flex: 0 0 auto;
   min-height: 0;
   min-width: 0;
 }
@@ -221,22 +221,19 @@ label,
   opacity: 0.8;
 }
 
-/* Stage Column (Left on PC, Top on Mobile) */
+/* Stage Column */
 .stage-col {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   min-width: 0;
 }
 
 .crt-outer {
-  background: #07050b;
-  border: 2px solid var(--ink);
-  box-shadow:
-    inset 0 0 0 2px var(--ui-border),
-    inset 0 0 0 3px var(--ink),
-    var(--px-shadow-lg);
-  padding: 5px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
   min-width: 0;
 }
 
@@ -247,7 +244,7 @@ label,
   aspect-ratio: 480 / 448;
   overflow: hidden;
   background: #07050b;
-  border: 2px solid #000;
+  border: none;
   cursor: crosshair;
 }
 
@@ -1474,4 +1471,431 @@ label,
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 900;
+}
+
+/* ==========================================================================
+   Per-Dealer Seamless Diegetic World Themes (No Generic 3-Box Chrome!)
+   Modals (.modal-dialog) and Bottom Ad Banner (.ad-banner-slot) stay as-is.
+   ========================================================================== */
+
+/* Base flush docking: stage -> dialogue -> history flow as one surface */
+.play-layout {
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.retro-dialog {
+  margin-top: 0;
+  border: none;
+  box-shadow: none;
+  padding: 7px 11px 6px;
+}
+
+.game-col {
+  gap: 0;
+}
+
+.board-area {
+  border: none;
+  box-shadow: none;
+  padding: 7px 11px 10px;
+}
+
+.history-row {
+  border-radius: 0;
+}
+
+/* --------------------------------------------------------------------------
+   1. VALENTI: Ruined Cairo Tavern — Sandstone Wall, Brass Trim & Gambling Ledger
+   -------------------------------------------------------------------------- */
+body[data-dealer='valenti'][data-palette='A'] {
+  background-color: #1c1512;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(212, 162, 74, 0.14), transparent 62%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 224, 174, 0.025) 0px,
+      rgba(255, 224, 174, 0.025) 1px,
+      transparent 1px,
+      transparent 6px
+    );
+  background-size: auto;
+}
+
+body[data-dealer='valenti'] .play-layout {
+  background: linear-gradient(180deg, #1b1210 0%, #241914 100%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+}
+
+body[data-dealer='valenti']:not([data-palette='A']) .play-layout {
+  background: var(--ui-panel);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+}
+
+body[data-dealer='valenti'] .stage-settings-btn {
+  background: linear-gradient(180deg, #3c1820 0%, #250f14 100%);
+  color: #f3d796;
+  border: 1px solid #c99d4a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 196, 0.25),
+    0 2px 5px rgba(0, 0, 0, 0.7);
+  letter-spacing: 0.1em;
+}
+
+/* OVA-style dark-umber subtitle band directly beneath the marble rim */
+body[data-dealer='valenti'] .retro-dialog {
+  background: linear-gradient(180deg, rgba(16, 10, 9, 0.96) 0%, rgba(26, 17, 14, 0.94) 100%);
+  border-top: 2px solid #8a642c;
+  border-bottom: 1px solid rgba(212, 168, 86, 0.34);
+}
+
+body[data-dealer='valenti']:not([data-palette='A']) .retro-dialog {
+  background: color-mix(in srgb, var(--ui-panel) 92%, #000);
+  border-top: 2px solid var(--ui-border);
+  border-bottom: 1px solid var(--ui-border-dim);
+}
+
+body[data-dealer='valenti'] .retro-dialog-name {
+  color: #ebbf66;
+  letter-spacing: 0.18em;
+}
+
+body[data-dealer='valenti'] .dealer-mood-tag {
+  background: transparent;
+  color: #f2cf7e;
+  border: none;
+  border-left: 1px solid rgba(216, 172, 92, 0.45);
+  padding: 0 0 0 6px;
+}
+
+/* Leather-bound gambling ledger (賭け帳): ruled lines, no nested boxes */
+body[data-dealer='valenti'] .board-area {
+  background: linear-gradient(180deg, #211713 0%, #19110e 100%);
+}
+
+body[data-dealer='valenti']:not([data-palette='A']) .board-area {
+  background: color-mix(in srgb, var(--ui-panel) 96%, #000);
+}
+
+body[data-dealer='valenti'] .board-status-row {
+  border-bottom: 1px solid rgba(212, 168, 86, 0.32);
+  color: #d9b263;
+  font-family: var(--font-display);
+}
+
+body[data-dealer='valenti'] .history-list {
+  gap: 0;
+}
+
+body[data-dealer='valenti'] .history-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(212, 168, 86, 0.16);
+  padding: 6px 4px;
+}
+
+body[data-dealer='valenti'] .history-row.is-latest {
+  background: linear-gradient(90deg, rgba(226, 178, 84, 0.14), rgba(226, 178, 84, 0.02));
+  border-left: 2px solid #e5bd5c;
+  padding-left: 7px;
+}
+
+/* --------------------------------------------------------------------------
+   2. AURELIUS: 1990s VHS VCR & CRT TV — Living Room Wall, TV Stand & Tape Spines
+   -------------------------------------------------------------------------- */
+body[data-dealer='aurelius'][data-palette='A'] {
+  background-color: #13111c;
+  background-image:
+    radial-gradient(ellipse at 50% 10%, rgba(112, 168, 255, 0.14), transparent 58%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 178, 0.032) 0px,
+      rgba(255, 224, 178, 0.032) 3px,
+      transparent 3px,
+      transparent 10px
+    );
+  background-size: auto;
+}
+
+body[data-dealer='aurelius'] .play-layout {
+  background: linear-gradient(180deg, #1b1c26 0%, #261a14 100%);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+}
+
+body[data-dealer='aurelius']:not([data-palette='A']) .play-layout {
+  background: var(--ui-panel);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+}
+
+/* Recessed charcoal CRT bezel push-button with tiny glowing green power LED */
+body[data-dealer='aurelius'] .stage-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(180deg, #3c3f4e 0%, #252733 100%);
+  color: #e4ecff;
+  border: 1px solid #0c0d14;
+  border-radius: 2px;
+  box-shadow:
+    inset 0 1px 0 rgba(220, 232, 255, 0.25),
+    0 2px 0 #10111a;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+body[data-dealer='aurelius'] .stage-settings-btn::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #4dff91;
+  box-shadow: 0 0 4px #4dff91;
+  flex-shrink: 0;
+}
+
+/* VHS movie subtitle / green phosphor OSD band flush on TV stand ledge */
+body[data-dealer='aurelius'] .retro-dialog {
+  background: linear-gradient(180deg, #10131c 0%, #171a26 100%);
+  border-top: 2px solid #3c4154;
+  border-bottom: 2px solid #2c1e16;
+  font-family: var(--font-sans);
+}
+
+body[data-dealer='aurelius'] .retro-dialog-name {
+  font-family: var(--font-mono);
+  color: #7dffaa;
+  letter-spacing: 0.14em;
+}
+
+body[data-dealer='aurelius'] .dealer-mood-tag {
+  background: rgba(77, 255, 145, 0.14);
+  color: #b6ffcb;
+  border: 1px solid rgba(77, 255, 145, 0.45);
+  font-family: var(--font-mono);
+}
+
+body[data-dealer='aurelius'] .retro-dialog-body {
+  color: #f4f7ff;
+  text-shadow: 1px 1px 0 #07080d;
+}
+
+body[data-dealer='aurelius'] .retro-cursor {
+  color: #7dffaa;
+}
+
+/* Wooden TV stand lower shelf holding stacked VHS cassette spine labels */
+body[data-dealer='aurelius'] .board-area {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 224, 186, 0.025) 0px,
+      rgba(255, 224, 186, 0.025) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    linear-gradient(180deg, #271b15 0%, #1c130f 100%);
+}
+
+body[data-dealer='aurelius']:not([data-palette='A']) .board-area {
+  background: color-mix(in srgb, var(--ui-panel) 94%, #000);
+}
+
+body[data-dealer='aurelius'] .board-status-row {
+  color: #9be8b8;
+  font-family: var(--font-mono);
+  border-bottom: 1px solid rgba(155, 232, 184, 0.22);
+}
+
+body[data-dealer='aurelius'] .history-list {
+  gap: 5px;
+}
+
+/* Each turn = a physical VHS cassette spine sitting on the TV stand shelf */
+body[data-dealer='aurelius'] .history-row {
+  background: linear-gradient(180deg, #2b2d3a 0%, #1f212c 100%);
+  border: 1px solid #0b0c12;
+  border-left: 6px solid #4880c8;
+  border-right: 4px solid #3c3f50;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 2px 0 rgba(0, 0, 0, 0.55);
+  padding: 5px 8px;
+}
+
+body[data-dealer='aurelius'] .history-row:nth-child(3n + 2) {
+  border-left-color: #d64e62;
+}
+
+body[data-dealer='aurelius'] .history-row:nth-child(3n) {
+  border-left-color: #e6b23e;
+}
+
+body[data-dealer='aurelius'] .history-row.is-latest {
+  border-left-color: #4dff91;
+  background: linear-gradient(180deg, #32394a 0%, #242a38 100%);
+}
+
+body[data-dealer='aurelius'] .turn-num {
+  color: #b6ffcb;
+  font-family: var(--font-mono);
+}
+
+/* --------------------------------------------------------------------------
+   3. KAIN: Bright Daytime Game Shop — Board-Game Tiles, Event Card & Score Sheet
+   -------------------------------------------------------------------------- */
+body[data-dealer='kain'][data-palette='A'] {
+  background-color: #d8c7a6;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 252, 234, 0.65), transparent 62%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(124, 84, 42, 0.06) 0px,
+      rgba(124, 84, 42, 0.06) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+  background-size: auto;
+  color: #24170d;
+}
+
+body[data-dealer='kain'][data-palette='A'] .play-layout {
+  background: #f5ebd6;
+  box-shadow: 0 10px 26px rgba(56, 34, 14, 0.24);
+}
+
+body[data-dealer='kain']:not([data-palette='A']) .play-layout {
+  background: var(--ui-panel);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+}
+
+/* Carved wooden board-game chit for top-right Settings button */
+body[data-dealer='kain'][data-palette='A'] .stage-settings-btn {
+  background: linear-gradient(180deg, #f6ebd1 0%, #e4d1a8 100%);
+  color: #24170d;
+  border: 2px solid #2b6a4a;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 #fffdf4,
+    0 2px 0 #1f3c2c,
+    0 3px 6px rgba(32, 18, 8, 0.36);
+}
+
+/* Tabletop board-game event card / GM narration strip flush beneath wooden counter */
+body[data-dealer='kain'][data-palette='A'] .retro-dialog {
+  background: linear-gradient(180deg, #fbf3e0 0%, #f2e5c6 100%);
+  border-top: 3px solid #2b6a4a;
+  border-bottom: 1px solid #c9b489;
+  color: #24170d;
+}
+
+body[data-dealer='kain']:not([data-palette='A']) .retro-dialog {
+  background: color-mix(in srgb, var(--ui-panel) 94%, #000);
+  border-top: 3px solid var(--ui-border);
+  border-bottom: 1px solid var(--ui-border-dim);
+}
+
+body[data-dealer='kain'][data-palette='A'] .retro-dialog-name {
+  color: #1f5c3e;
+  letter-spacing: 0.14em;
+}
+
+body[data-dealer='kain'][data-palette='A'] .dealer-mood-tag {
+  background: #2b6a4a;
+  color: #fff9e8;
+  border: 1px solid #1b422e;
+  border-radius: 2px;
+}
+
+body[data-dealer='kain'][data-palette='A'] .dealer-role-label {
+  color: #6b5338;
+}
+
+body[data-dealer='kain'][data-palette='A'] .retro-cursor {
+  color: #2b6a4a;
+}
+
+/* Board-game score sheet / TRPG graph-paper turn log (no outer box!) */
+body[data-dealer='kain'][data-palette='A'] .board-area {
+  background-color: #f7efe0;
+  background-image:
+    linear-gradient(rgba(43, 106, 74, 0.11) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(43, 106, 74, 0.11) 1px, transparent 1px);
+  background-size: 14px 14px;
+  color: #24170d;
+}
+
+body[data-dealer='kain']:not([data-palette='A']) .board-area {
+  background-color: var(--ui-panel);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+body[data-dealer='kain'][data-palette='A'] .board-status-row {
+  color: #1f5c3e;
+  border-bottom: 2px solid #2b6a4a;
+  font-family: var(--font-display);
+}
+
+body[data-dealer='kain'][data-palette='A'] .board-legend,
+body[data-dealer='kain'][data-palette='A'] .history-empty,
+body[data-dealer='kain'][data-palette='A'] .fb-remaining {
+  color: #5c4630;
+}
+
+body[data-dealer='kain'] .history-list {
+  gap: 0;
+}
+
+body[data-dealer='kain'][data-palette='A'] .history-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed rgba(43, 106, 74, 0.34);
+  padding: 6px 4px;
+}
+
+body[data-dealer='kain'][data-palette='A'] .history-row.is-latest {
+  background: rgba(235, 192, 82, 0.22);
+  border-left: 3px solid #2b6a4a;
+  padding-left: 6px;
+}
+
+body[data-dealer='kain'][data-palette='A'] .turn-num {
+  width: 26px;
+  text-align: center;
+  background: #2b6a4a;
+  color: #fff8e6;
+  border-radius: 2px;
+  padding: 1px 2px;
+}
+
+body[data-dealer='kain'][data-palette='A'] .fb-text {
+  color: #24170d;
+}
+
+body[data-dealer='kain'][data-palette='A'] .fb-dot {
+  border-color: #3a2614;
+  background: rgba(43, 106, 74, 0.16);
+}
+
+body[data-dealer='kain'][data-palette='A'] .fb-dot-hit {
+  background: #d99b1e;
+}
+
+body[data-dealer='kain'][data-palette='A'] .fb-dot-blow {
+  background: #ffffff;
+}
+
+body[data-dealer='kain']:not([data-palette='A']) .history-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed var(--ui-border-dim);
+  padding: 6px 4px;
+}
+
+body[data-dealer='kain']:not([data-palette='A']) .history-row.is-latest {
+  background: rgba(255, 220, 120, 0.1);
+  border-left: 3px solid var(--ui-accent);
+  padding-left: 6px;
 }

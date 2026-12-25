@@ -1781,7 +1781,7 @@ export class StageRenderer {
       showSpeedlines,
     )
 
-    // Front-rim retro brass tabletop action buttons (戻す / クリア / 前回 / 決定 / もう1回)
+    // Front-rim per-dealer diegetic tabletop action buttons (戻す / クリア / 前回 / 決定 / もう1回)
     const actionButtons = this.getTableActionButtons(gameState)
     if (actionButtons.length > 0) {
       drawTableActionButtons(
@@ -1791,6 +1791,7 @@ export class StageRenderer {
         this.pressedActionId,
         pal.theme.border,
         animTick,
+        dealerId,
       )
     }
 

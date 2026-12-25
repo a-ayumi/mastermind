@@ -472,9 +472,12 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
 
   const pal = getStagePalette(effectivePalette)
   applyThemeToDocument(pal)
+  document.body.dataset.dealer = reaction.dealerId
+  document.body.dataset.palette = effectivePalette
   crtStageEl.classList.toggle('is-crt', visualPrefs.crt)
   toggleCrtEl.checked = visualPrefs.crt
 
+  dealerStageEl.dataset.dealer = reaction.dealerId
   dealerStageEl.dataset.mood = reaction.mood
   const stageLabelByDealer: Record<string, string> = {
     valenti: 'カイロ・バー賭卓とヴァレンティ',

@@ -284,12 +284,21 @@ def main():
 
             sw, iw = mpage.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
             assert sw <= iw, f"Mobile overflow: {sw} > {iw}"
+            mpage.evaluate("window.__mastermind.setPalette('A')")
+            mpage.evaluate("window.__mastermind.submit([0, 1, 2, 3])")
+            mpage.evaluate("window.__mastermind.submit([3, 2, 1, 0])")
+            mpage.wait_for_timeout(140)
+            assert mpage.evaluate("document.body.dataset.dealer") == "valenti"
+            mpage.screenshot(path=os.path.join(SHOTS, "v13_mob_valenti_A.png"), full_page=True)
+
             mpage.evaluate("window.__mastermind.setDealer('aurelius')")
             mpage.wait_for_timeout(220)
+            assert mpage.evaluate("document.body.dataset.dealer") == "aurelius"
             mpage.screenshot(path=os.path.join(SHOTS, "v8_mob_aurelius_A.png"), full_page=True)
 
             mpage.evaluate("window.__mastermind.setDealer('kain')")
             mpage.wait_for_timeout(220)
+            assert mpage.evaluate("document.body.dataset.dealer") == "kain"
             mpage.screenshot(path=os.path.join(SHOTS, "v8_mob_kain_A.png"), full_page=True)
 
             # Place 3 coins on Kain's glass showcase checkout counter to verify mobile readability & spacing
