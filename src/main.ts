@@ -67,6 +67,17 @@ import { createTrapIconSvg } from './ui/props.ts'
 import { GameSoundEngine } from './ui/sound.ts'
 import { StageRenderer } from './ui/stageCanvas.ts'
 import type { PreloadEntry, StageInteractiveLayout } from './ui/stageCanvas.ts'
+import {
+  hapticButton,
+  hapticCoinTap,
+  hapticDefeat,
+  hapticRelic,
+  hapticSubmit,
+  hapticTrap,
+  hapticVictory,
+  initNativeAds,
+  syncAdBannerVisibility,
+} from './native/iosBridge.ts'
 
 type StatsBucketKey = 'overall' | PresetId | 'maker'
 
@@ -487,6 +498,7 @@ function activateRelic(id: RelicId): boolean {
   }
 
   soundEngine.playRelicActivate()
+  void hapticRelic()
   const dealerShockById: Record<DealerId, string> = {
     valenti: `なっ…！秘術『${def.name}』だと！？ ${detailMsg}`,
     aurelius: `Oh no…！『${def.name}』でテープの理を書き換えるとは！ ${detailMsg}`,
@@ -530,14 +542,18 @@ function submitTurnWithAudio(): void {
           : `【参加報酬 +${outcome.chipsEarned}C】`
       if (next.status === 'won') {
         soundEngine.playVictory()
+        void hapticVictory()
       } else {
         soundEngine.playDefeat()
+        void hapticDefeat()
       }
       render(next, true)
     } else if (entry.triggeredTraps.length > 0) {
       soundEngine.playTrapTrigger()
+      void hapticTrap()
     } else {
       soundEngine.playTurnSubmit(entry.feedback.hits, entry.feedback.blows)
+      void hapticSubmit()
       if (shieldTraps) {
         banterOverrideLine = `ちっ…幸運ダイス【${getPaletteColor(luckyColor!).name}】を混ぜて罠を弾きやがったな！`
         dealerSpeechEl.textContent = `「${banterOverrideLine}」`
@@ -563,17 +579,20 @@ const stageRenderer = new StageRenderer(
       lastInteractionAt = Date.now()
       if (s.currentGuess[slotIndex] !== null) {
         soundEngine.playCoinRemove(visualPrefs.dealerId)
+        void hapticCoinTap()
         engine.setSlot(slotIndex, null)
         engine.selectSlot(slotIndex)
         triggerActionBanter('remove')
       } else {
         soundEngine.playButtonClick(visualPrefs.dealerId)
+        void hapticButton()
         engine.selectSlot(slotIndex)
       }
     },
     onPickColor: (colorId) => {
       forcedMood = null
       soundEngine.playCoinPlace(visualPrefs.dealerId)
+      void hapticCoinTap()
       engine.pushColor(colorId)
       const after = engine.getState()
       const filled = after.currentGuess.every((c) => c !== null)
@@ -1373,6 +1392,7 @@ function purchaseShopProduct(product: ShopProduct): void {
     }
   }
   saveProgression(progression)
+  void syncAdBannerVisibility(progression.adFreeOwned || progression.proPassOwned)
   banterOverrideLine = `『${product.title}』を適用したぞ！（所持チップ: ${progression.chips}C）`
   renderShopModal()
   render(engine.getState(), false)
@@ -2287,3 +2307,4 @@ window.__mastermind = {
 
 engine.subscribe((s) => render(s))
 render(engine.getState())
+void initNativeAds(progression.adFreeOwned || progression.proPassOwned)
