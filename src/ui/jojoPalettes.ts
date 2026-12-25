@@ -61,7 +61,7 @@ export const STAGE_PALETTE_IDS: readonly StagePaletteId[] = [
 export const STAGE_PALETTES: Readonly<Record<StagePaletteId, StagePaletteDef>> = {
   A: {
     id: 'A',
-    name: 'A. 白昼の荒廃カイロ（基準）',
+    name: 'A. 白昼の荒廃砂漠（基準）',
     shortName: 'A',
     swatchBar: ['#d8c498', '#8a5a36', '#3d7a4f', '#2e498a', '#6a2e8c'],
     swap: null,

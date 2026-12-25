@@ -102,3 +102,21 @@ export type {
   RuleEvaluator,
   StatsStore,
 } from './types.ts'
+
+export {
+  RELIC_CATALOG,
+  RELIC_IDS,
+  rollKainTacticalDie,
+} from './relics.ts'
+export type { RelicDef, RelicId } from './relics.ts'
+
+export {
+  SHOP_PRODUCTS,
+  defaultProgression,
+  getDailyChallengeSeed,
+  getDailyDateKey,
+  loadProgression,
+  recordMatchOutcome,
+  saveProgression,
+} from './progression.ts'
+export type { ProgressionStore, ShopProduct } from './progression.ts'

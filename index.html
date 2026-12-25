@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>MASTERMIND — 荒廃カイロ賭卓の読み合い</title>
+    <title>CODE GAMBIT — 卓上の心理推理戦</title>
     <meta name="theme-color" content="#1a1224" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -18,7 +18,7 @@
     <div id="app" class="app-shell">
       <div class="play-layout">
         <!-- Left / Top: 480x360 Retro Pixel Stage Column -->
-        <section id="dealer-stage" class="stage-col" data-mood="calm" aria-label="カイロ・バー賭卓とヴァレンティ">
+        <section id="dealer-stage" class="stage-col" data-mood="calm" aria-label="砂漠の酒場・賭卓とヴァレンティ">
           <div class="crt-outer">
             <div id="crt-stage" class="crt-stage is-crt">
               <canvas id="stage-canvas" class="stage-canvas" width="480" height="448"></canvas>
@@ -121,6 +121,19 @@
               <button id="btn-maker-edit" class="btn btn-secondary" type="button">出題し直す</button>
             </div>
           </footer>
+
+          <section id="relic-strip" class="relic-strip" aria-label="秘術レリックと特殊ルール">
+            <div class="relic-strip-head">
+              <span id="dealer-gimmick-pill" class="gimmick-pill"></span>
+              <div class="relic-head-right">
+                <button id="btn-daily-challenge" class="mini-world-btn" type="button">デイリー</button>
+                <button id="btn-open-shop" class="mini-world-btn is-gold" type="button">
+                  <span id="chip-balance-label" class="mono-text">120</span> ショップ
+                </button>
+              </div>
+            </div>
+            <div id="relic-buttons" class="relic-btn-grid"></div>
+          </section>
 
           <main id="board-area" class="board-area" aria-label="選択の履歴">
             <div class="board-status-row">
@@ -290,6 +303,33 @@
         <div class="modal-footer modal-footer-between">
           <button id="btn-stats-reset" class="btn btn-danger-outline" type="button">戦績リセット</button>
           <button id="btn-stats-done" class="btn btn-primary" type="button">閉じる</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shop / Progression / Daily Challenge Modal (StoreKit-ready) -->
+    <div id="modal-shop" class="modal-backdrop" hidden>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+        <div class="modal-header">
+          <h2 id="shop-title" class="modal-title">秘術ショップ ＆ 勝ち抜き進捗</h2>
+          <button id="btn-shop-close" class="btn btn-secondary btn-sm" type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-section">
+            <div class="section-label">プレイヤー進捗・制覇バッジ</div>
+            <div id="shop-progress-summary" class="shop-progress-box"></div>
+            <div class="settings-action-grid">
+              <button id="btn-shop-daily" class="btn btn-primary btn-sm" type="button">今日のデイリーに挑戦</button>
+              <button id="btn-shop-restore" class="btn btn-secondary btn-sm" type="button">購入を復元</button>
+            </div>
+          </div>
+          <div class="settings-section">
+            <div class="section-label">ショップ（iOS StoreKit 連携準備済み）</div>
+            <div id="shop-product-list" class="shop-product-list"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-shop-done" class="btn btn-primary" type="button">閉じる</button>
         </div>
       </div>
     </div>

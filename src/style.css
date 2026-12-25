@@ -1899,3 +1899,252 @@ body[data-dealer='kain']:not([data-palette='A']) .history-row.is-latest {
   border-left: 3px solid var(--ui-accent);
   padding-left: 6px;
 }
+
+/* ==========================================================================
+   Seamless Diegetic Relic Strip & Dealer Rule Gimmick Bar
+   ========================================================================== */
+.relic-strip {
+  padding: 5px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.relic-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gimmick-pill {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  opacity: 0.92;
+}
+
+.relic-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.mini-world-btn {
+  appearance: none;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border: 1px solid var(--ui-border-dim);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--ui-text);
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+.mini-world-btn.is-gold {
+  border-color: var(--ui-border);
+  color: var(--ui-border);
+}
+
+.mini-world-btn.is-daily-done {
+  opacity: 0.72;
+}
+
+.relic-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.relic-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 3px;
+  cursor: pointer;
+  border: 1px solid var(--ui-border-dim);
+  background: rgba(0, 0, 0, 0.34);
+  color: var(--ui-text);
+  border-radius: 2px;
+  transition: transform 0.06s, filter 0.08s;
+}
+
+.relic-btn:hover:not(:disabled) {
+  filter: brightness(1.14);
+}
+
+.relic-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.relic-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.relic-btn-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.relic-btn-cost {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  opacity: 0.86;
+}
+
+.relic-btn-cost.is-free {
+  color: #6effb0;
+}
+
+/* Dealer-specific seamless Relic Strip theming */
+body[data-dealer='valenti'] .relic-strip {
+  background: rgba(24, 15, 12, 0.94);
+  border-bottom: 1px solid rgba(212, 168, 86, 0.26);
+}
+
+body[data-dealer='valenti'] .gimmick-pill {
+  color: #e6be6c;
+}
+
+body[data-dealer='valenti'] .relic-btn {
+  background: linear-gradient(180deg, #32161c 0%, #200e12 100%);
+  border-color: #9e7634;
+  color: #f4e2bc;
+}
+
+body[data-dealer='aurelius'] .relic-strip {
+  background: linear-gradient(180deg, #151824 0%, #1d1614 100%);
+  border-bottom: 1px solid rgba(125, 255, 170, 0.22);
+}
+
+body[data-dealer='aurelius'] .gimmick-pill {
+  color: #8bffba;
+  font-family: var(--font-mono);
+}
+
+body[data-dealer='aurelius'] .relic-btn {
+  background: linear-gradient(180deg, #303444 0%, #202330 100%);
+  border-color: #545b74;
+  color: #e6eeff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+body[data-dealer='kain'][data-palette='A'] .relic-strip {
+  background: #efe2c4;
+  border-bottom: 1px solid #c9b489;
+  color: #24170d;
+}
+
+body[data-dealer='kain'][data-palette='A'] .gimmick-pill {
+  color: #1f5c3e;
+}
+
+body[data-dealer='kain'][data-palette='A'] .mini-world-btn {
+  background: #faf3e0;
+  border-color: #2b6a4a;
+  color: #1f5c3e;
+}
+
+body[data-dealer='kain'][data-palette='A'] .mini-world-btn.is-gold {
+  background: #f5df9c;
+  border-color: #9c6a18;
+  color: #2c1a06;
+}
+
+body[data-dealer='kain'][data-palette='A'] .relic-btn {
+  background: linear-gradient(180deg, #fffaf0 0%, #eadbb8 100%);
+  border: 1px solid #2b6a4a;
+  color: #24170d;
+  box-shadow: inset 0 1px 0 #ffffff, 0 1px 0 #1f4230;
+}
+
+body[data-dealer='kain'][data-palette='A'] .relic-btn-cost.is-free {
+  color: #1c6b42;
+}
+
+/* Shop / Progression Modal */
+.shop-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--ui-border-dim);
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+
+.shop-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.shop-product-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.shop-product-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  background: var(--ui-panel-alt);
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ui-border-dim);
+}
+
+.shop-product-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shop-product-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.shop-product-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--ui-text);
+}
+
+.shop-product-badge {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 4px;
+  background: var(--ui-accent);
+  color: var(--ui-accent-fg);
+}
+
+.shop-product-desc {
+  font-size: 10px;
+  color: var(--ui-muted);
+  line-height: 1.3;
+}
+

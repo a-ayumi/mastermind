@@ -1114,7 +1114,10 @@ export class StageRenderer {
       })
     }
 
-    const assistOn = Boolean(this.snapshot?.assistElimination) && state.role === 'breaker' && state.status === 'playing' && state.history.length > 0
+    const assistOn =
+      Boolean(this.snapshot?.assistElimination) &&
+      state.role === 'breaker' &&
+      state.status === 'playing'
     const elimGlobalSet = assistOn ? new Set<ColorId>(this.snapshot?.eliminatedColors ?? []) : new Set<ColorId>()
     const elimSlotSet = assistOn ? new Set<ColorId>(this.snapshot?.eliminatedForSlot ?? []) : new Set<ColorId>()
 

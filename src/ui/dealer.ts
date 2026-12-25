@@ -23,6 +23,8 @@ export interface DealerProfile {
   readonly name: string
   readonly displayName: string
   readonly title: string
+  readonly gimmickLabel: string
+  readonly gimmickDesc: string
   readonly availableMoods: readonly DealerMood[]
 }
 
@@ -31,7 +33,9 @@ export const DEALER_PROFILES: Readonly<Record<DealerId, DealerProfile>> = {
     id: 'valenti',
     name: 'VALENTI',
     displayName: 'ヴァレンティ',
-    title: 'カイロの老獪賭博師',
+    title: '砂漠酒場の老獪ディーラー',
+    gimmickLabel: '王道・罠心理戦',
+    gimmickDesc: '標準トラップ2枚で読み合う正統派ルール',
     availableMoods: [
       'calm',
       'smug',
@@ -50,14 +54,18 @@ export const DEALER_PROFILES: Readonly<Record<DealerId, DealerProfile>> = {
     id: 'aurelius',
     name: 'AURELIUS',
     displayName: 'アウレリウス',
-    title: '銀髪の幻想貴族',
+    title: '銀髪の幻想シアター主',
+    gimmickLabel: 'VHS逆行・ノイズ戦',
+    gimmickDesc: '偶数ターンに映像ノイズ妨害／刻戻しレリック+1回',
     availableMoods: ['calm', 'smug', 'glare', 'nervous', 'panic', 'utter_defeat'],
   },
   kain: {
     id: 'kain',
     name: 'KAIN',
     displayName: 'カイン',
-    title: '闇卓の黒衣勝負師',
+    title: '昼下がりの策士ゲーマー',
+    gimmickLabel: '戦術ダイス・ボドゲ戦',
+    gimmickDesc: '毎ターン幸運ダイスが回り、指定色で罠無効やボーナス発生',
     availableMoods: ['calm', 'smug', 'utter_defeat'],
   },
 }
@@ -146,7 +154,7 @@ export const MOOD_LABELS: Readonly<Record<DealerMood, string>> = {
   unhinged: '錯乱・血走',
   meltdown: '鼻水・錯乱',
   breakdown: '崩壊・絶叫',
-  soul_drain: '魂抜け・真白',
+  soul_drain: '真っ白・完全硬直',
   utter_defeat: '完全敗北・白髪',
 }
 
@@ -172,12 +180,12 @@ const VALENTI_SCRIPT: DealerScript = {
     unhinged: 'アハッ、ハハハ……嘘だッ！ 偶然に決まってるゥゥッ！！',
     meltdown: 'ひぃッ……な、涙も鼻水も止まらねぇ……や、やめろォォォッ！！',
     breakdown: 'ア……アアァァッ！！ そ、そんなはずはァァァッ！！',
-    soul_drain: '…………ッ！！（髪も顔も真っ白に……魂が、抜けていく……）',
+    soul_drain: '…………ッ！！（顔も髪も真っ白に……気力が、抜けていく……）',
     utter_defeat: '……お、俺の……完敗だ……。真っ白に燃え尽きた……。',
   },
   breaker: {
     calm: [
-      'さあ……荒廃したカイロの卓で、賭けを始めようじゃないか。',
+      'さあ……砂漠の旧市街の卓で、心理戦を始めようじゃないか。',
       '手は急がん。好きなメダルを選びたまえ。',
       'まだ勝負は始まったばかりだ。いい手を見せてもらおう。',
     ],
@@ -398,21 +406,21 @@ const AURELIUS_SCRIPT: DealerScript = {
 
 const KAIN_SCRIPT: DealerScript = {
   preview: {
-    calm: 'ケケケ……いい目をしてるぜ。闇の卓で、その魂ごと賭けてみな。',
+    calm: 'ケケケ……いい目をしてるぜ。この卓で、その切り札ごと勝負してみな。',
     smug: 'ヒャハハ！ 引っかかったなァ！ てめぇの負けはもう決まりだぜ！',
     glare: '……チッ。舐めた真似しやがって……本気で潰してやるよ。',
     nervous: 'なっ……てめぇ、今のは偶然だろうな……！？',
-    panic: 'ぐっ……冗談じゃねぇッ！ 俺の闇のゲームが破られるはずがねぇェェッ！！',
+    panic: 'ぐっ……冗談じゃねぇッ！ 俺の盤面が破られるはずがねぇェェッ！！',
     sweat_freeze: '……う、嘘だろ……なんでそこまで絞れてやがる……！？',
     unhinged: 'ハッ、ハハハ……外れろッ！ 絶対に外れろォォッ！！',
     meltdown: 'くそっ、くそっ、くそォォッ！ 汗が止まらねぇ……やめろォォッ！！',
     breakdown: 'ギャアァァッ！！ バカな、俺が負けるはずがァァァッ！！',
-    soul_drain: '……ちくしょう……闇が、消えていく……。',
+    soul_drain: '……ちくしょう……盤面が、真っ白だ……。',
     utter_defeat: '……ぐはっ……俺の、完敗だ……。完全に、やられたぜ……。',
   },
   breaker: {
     calm: [
-      'ケケケ……ようこそ闇の賭卓へ。さあ、命がけでメダルを置いてみな。',
+      'ケケケ……ようこそ俺のボードゲーム卓へ。さあ、全力でメダルを置いてみな。',
       '好きな色を選びな。どうせ俺の仕掛けからは逃げられねぇがな。',
       'まだ序盤だぜ……せいぜい足掻いて楽しませてくれよ。',
     ],
@@ -423,7 +431,7 @@ const KAIN_SCRIPT: DealerScript = {
     ],
     glare: [
       '……チッ。なかなか鋭い勘をしてやがるじゃねぇか。',
-      '面白ぇ……少しだけ本気の殺気を見せてやるよ。',
+      '面白ぇ……少しだけ本気の読み合いを見せてやるよ。',
       '調子に乗るなよ……まだ俺の懐には届いちゃいねぇ。',
     ],
     nervous: [
@@ -455,7 +463,7 @@ const KAIN_SCRIPT: DealerScript = {
       '……くそ……真っ白に燃え尽きちまった……完敗だぜ……。',
     ],
   },
-  breakerLost: 'ヒャハハハ！ 時間切れだァ！ てめぇのメダルも魂も、全部俺のもんだぜ！',
+  breakerLost: 'ヒャハハハ！ 時間切れだァ！ この勝負、俺の完全勝利だな！',
   breakerLowChips: [
     'ケケケ……残りのチップはもうカスみてぇな数だぜ。観念しな！',
     'さあ、最後の悪足掻きを見せてみなよ！',

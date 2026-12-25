@@ -4,11 +4,20 @@ import {
   MastermindEngine,
   PRESETS,
   PRESET_ORDER,
+  RELIC_CATALOG,
+  RELIC_IDS,
+  SHOP_PRODUCTS,
   TRAP_CATALOG,
   TRAP_TYPES,
   canApplyColorLock,
   countTotalSearchSpace,
+  getDailyChallengeSeed,
+  getDailyDateKey,
+  loadProgression,
   normalizeConfig,
+  recordMatchOutcome,
+  rollKainTacticalDie,
+  saveProgression,
 } from './core/index.ts'
 import type {
   AiLevel,
@@ -20,6 +29,9 @@ import type {
   GameState,
   GuessEntry,
   PresetId,
+  ProgressionStore,
+  RelicId,
+  ShopProduct,
   StatsStore,
   TrapCard,
   TrapType,
@@ -321,6 +333,23 @@ const statsDistSectionEl = getEl<HTMLDivElement>('stats-dist-section')
 const statsDistributionEl = getEl<HTMLDivElement>('stats-distribution')
 const statsRecentEl = getEl<HTMLDivElement>('stats-recent')
 
+// Relic strip, Ad slot & Shop modal elements
+const relicStripEl = getEl<HTMLElement>('relic-strip')
+const dealerGimmickPillEl = getEl<HTMLSpanElement>('dealer-gimmick-pill')
+const btnDailyChallenge = getEl<HTMLButtonElement>('btn-daily-challenge')
+const btnOpenShop = getEl<HTMLButtonElement>('btn-open-shop')
+const chipBalanceLabelEl = getEl<HTMLSpanElement>('chip-balance-label')
+const relicButtonsEl = getEl<HTMLDivElement>('relic-buttons')
+const adBannerSlotEl = getEl<HTMLElement>('ad-banner-slot')
+
+const modalShop = getEl<HTMLDivElement>('modal-shop')
+const shopProgressSummaryEl = getEl<HTMLDivElement>('shop-progress-summary')
+const btnShopDaily = getEl<HTMLButtonElement>('btn-shop-daily')
+const btnShopRestore = getEl<HTMLButtonElement>('btn-shop-restore')
+const shopProductListEl = getEl<HTMLDivElement>('shop-product-list')
+const btnShopClose = getEl<HTMLButtonElement>('btn-shop-close')
+const btnShopDone = getEl<HTMLButtonElement>('btn-shop-done')
+
 let draftConfig: GameConfig = engine.getState().config
 let activeStatsTab: StatsBucketKey = 'overall'
 let statsResetPending = false
@@ -336,6 +365,33 @@ let banterOverrideLine: string | null = null
 let lastSpokenLine = ''
 let lastInteractionAt = Date.now()
 let coinChatterCooldown = 0
+let progression: ProgressionStore = loadProgression()
+let isDailyMatch = false
+let matchSalt = Date.now() & 0xffff
+let lastMatchRewardNote: string | null = null
+let relicUsesThisMatch: Record<RelicId, number> = {
+  monocle: 0,
+  pocket_watch: 0,
+  compass: 0,
+  scales: 0,
+}
+
+function resetMatchMeta(daily = false): void {
+  isDailyMatch = daily
+  matchSalt = (Date.now() ^ Math.floor(Math.random() * 0xffff)) & 0xffff
+  lastMatchRewardNote = null
+  relicUsesThisMatch = {
+    monocle: 0,
+    pocket_watch: 0,
+    compass: 0,
+    scales: 0,
+  }
+}
+
+function getFreeRelicLimit(id: RelicId): number {
+  const base = visualPrefs.dealerId === 'aurelius' && id === 'pocket_watch' ? 2 : 1
+  return progression.proPassOwned ? base * 2 : base
+}
 
 const soundEngine = new GameSoundEngine()
 soundEngine.setBgmEnabled(visualPrefs.bgmEnabled)
@@ -361,21 +417,134 @@ function triggerActionBanter(kind: CoinChatterKind): void {
   dealerSpeechEl.textContent = `「${line}」`
 }
 
+function activateRelic(id: RelicId): boolean {
+  const state = engine.getState()
+  if (state.role !== 'breaker' || state.phase !== 'playing' || state.status !== 'playing') {
+    return false
+  }
+  lastInteractionAt = Date.now()
+  forcedMood = null
+
+  const def = RELIC_CATALOG[id]
+  const used = relicUsesThisMatch[id]
+  const freeLimit = getFreeRelicLimit(id)
+  const needsChips = used >= freeLimit
+
+  if (needsChips && progression.chips < def.chipCost) {
+    banterOverrideLine = `チップが足りないようだな…（必要: ${def.chipCost}C）。ショップで補充するか勝利して稼ぎたまえ。`
+    dealerSpeechEl.textContent = `「${banterOverrideLine}」`
+    openShopModal()
+    return false
+  }
+
+  let succeeded = false
+  let detailMsg = ''
+
+  if (id === 'monocle') {
+    const res = engine.useRelicMonocle()
+    if (res) {
+      succeeded = true
+      const col = getPaletteColor(res.color)
+      detailMsg = `${res.slotIndex + 1}桁目は【${col.name}】と看破！`
+    } else {
+      banterOverrideLine = 'すでにすべての桁を見通しているようだ。'
+      dealerSpeechEl.textContent = `「${banterOverrideLine}」`
+    }
+  } else if (id === 'pocket_watch') {
+    succeeded = engine.useRelicPocketWatch()
+    if (succeeded) {
+      detailMsg = '直前の1手と罠を巻き戻した！'
+    } else {
+      banterOverrideLine = 'まだ1手も進めていない。巻き戻す過去がないぞ。'
+      dealerSpeechEl.textContent = `「${banterOverrideLine}」`
+    }
+  } else if (id === 'compass') {
+    const elim = engine.useRelicCompass(2)
+    if (elim.length > 0) {
+      succeeded = true
+      const names = elim.map((c) => getPaletteColor(c).name).join('・')
+      detailMsg = `【${names}】は正解に存在しないと特定！`
+    } else {
+      banterOverrideLine = 'これ以上除外できるハズレ色は残っていないようだ。'
+      dealerSpeechEl.textContent = `「${banterOverrideLine}」`
+    }
+  } else if (id === 'scales') {
+    const res = engine.useRelicScales()
+    if (res) {
+      succeeded = true
+      detailMsg = res.disarmedTrap
+        ? '未発動の罠札を1枚解除し、残り手数を+1回復！'
+        : '罠は全て無力化済み…天秤の加護で残り手数を+1回復！'
+    }
+  }
+
+  if (!succeeded) return false
+
+  relicUsesThisMatch = { ...relicUsesThisMatch, [id]: used + 1 }
+  if (needsChips) {
+    progression = { ...progression, chips: Math.max(0, progression.chips - def.chipCost) }
+    saveProgression(progression)
+  }
+
+  soundEngine.playRelicActivate()
+  const dealerShockById: Record<DealerId, string> = {
+    valenti: `なっ…！秘術『${def.name}』だと！？ ${detailMsg}`,
+    aurelius: `Oh no…！『${def.name}』でテープの理を書き換えるとは！ ${detailMsg}`,
+    kain: `ちっ…『${def.name}』かよ！反則級のレリックだな！ ${detailMsg}`,
+  }
+  banterOverrideLine = dealerShockById[visualPrefs.dealerId]
+  lastSpokenLine = banterOverrideLine
+  render(engine.getState(), true)
+  return true
+}
+
 function submitTurnWithAudio(): void {
   forcedMood = null
   banterOverrideLine = null
   lastInteractionAt = Date.now()
-  const entry = engine.submitGuess()
+  const before = engine.getState()
+  const nextTurn = before.history.length + 1
+  const obscureFeedback =
+    visualPrefs.dealerId === 'aurelius' && nextTurn >= 2 && nextTurn % 2 === 0
+  const luckyColor =
+    visualPrefs.dealerId === 'kain'
+      ? rollKainTacticalDie(nextTurn, before.config.colorCount, matchSalt)
+      : null
+  const shieldTraps =
+    luckyColor !== null && before.currentGuess.some((c) => c === luckyColor)
+
+  const entry = engine.submitGuess(undefined, { shieldTraps, obscureFeedback })
   if (entry) {
     const next = engine.getState()
-    if (next.status === 'won') {
-      soundEngine.playVictory()
-    } else if (next.status === 'lost') {
-      soundEngine.playDefeat()
+    if (next.status === 'won' || next.status === 'lost') {
+      const outcome = recordMatchOutcome(progression, next.status === 'won', visualPrefs.dealerId, {
+        isDaily: isDailyMatch,
+        noTrapsTriggered: next.history.every((h) => h.triggeredTraps.length === 0),
+        turnsUsed: next.history.length,
+      })
+      progression = outcome.next
+      saveProgression(progression)
+      lastMatchRewardNote =
+        next.status === 'won'
+          ? `【勝利報酬 +${outcome.chipsEarned}C / ${progression.currentStreak}連勝】`
+          : `【参加報酬 +${outcome.chipsEarned}C】`
+      if (next.status === 'won') {
+        soundEngine.playVictory()
+      } else {
+        soundEngine.playDefeat()
+      }
+      render(next, true)
     } else if (entry.triggeredTraps.length > 0) {
       soundEngine.playTrapTrigger()
     } else {
       soundEngine.playTurnSubmit(entry.feedback.hits, entry.feedback.blows)
+      if (shieldTraps) {
+        banterOverrideLine = `ちっ…幸運ダイス【${getPaletteColor(luckyColor!).name}】を混ぜて罠を弾きやがったな！`
+        dealerSpeechEl.textContent = `「${banterOverrideLine}」`
+      } else if (obscureFeedback && entry.feedbackVisibility !== 'normal') {
+        banterOverrideLine = 'フフフ…偶数ターンのVHSトラッキング・ノイズでHit/Blowの内訳は霧の中デース！『時間逆行』で戻すのも一興デースよ？'
+        dealerSpeechEl.textContent = `「${banterOverrideLine}」`
+      }
     }
   }
 }
@@ -432,6 +601,7 @@ const stageRenderer = new StageRenderer(
       forcedMood = null
       banterOverrideLine = null
       lastInteractionAt = Date.now()
+      resetMatchMeta(false)
       soundEngine.playButtonClick(visualPrefs.dealerId)
       engine.startNewGame()
     },
@@ -442,7 +612,7 @@ const stageRenderer = new StageRenderer(
 window.setInterval(() => {
   const s = engine.getState()
   if (s.role !== 'breaker' || s.status !== 'playing' || forcedMood !== null) return
-  if (!modalSettings.hidden || !modalGallery.hidden || !modalStats.hidden) return
+  if (!modalSettings.hidden || !modalGallery.hidden || !modalStats.hidden || !modalShop.hidden) return
   if (Date.now() - lastInteractionAt < 8500) return
   const line = pickIdleDealerChatter(
     visualPrefs.dealerId,
@@ -615,7 +785,11 @@ function renderStageAndProps(state: GameState, triggerFlash = false): void {
       ? banterOverrideLine
       : reaction.line
   lastSpokenLine = spokenLine
-  dealerSpeechEl.textContent = `「${spokenLine}」`
+  const rewardSuffix =
+    forcedMood === null && state.status !== 'playing' && lastMatchRewardNote
+      ? ` ${lastMatchRewardNote}`
+      : ''
+  dealerSpeechEl.textContent = `「${spokenLine}」${rewardSuffix}`
 
   renderDealerSelector()
   renderCoinStyleStrip()
@@ -767,6 +941,13 @@ function renderHistory(state: GameState): void {
       badge.appendChild(createTrapIconSvg('blackout', 12))
       const t = document.createElement('span')
       t.textContent = '?H ?B'
+      badge.appendChild(t)
+      fbEl.appendChild(badge)
+    } else if (entry.feedbackVisibility === 'blur_total') {
+      const badge = document.createElement('span')
+      badge.className = 'fb-obscured mono-text'
+      const t = document.createElement('span')
+      t.textContent = `VHSノイズ 計${entry.feedback.hits + entry.feedback.blows}`
       badge.appendChild(t)
       fbEl.appendChild(badge)
     } else {
@@ -1076,6 +1257,224 @@ function renderMakerPlayDock(state: GameState): void {
   btnMakerEdit.textContent = isPlaying ? '出題し直す' : 'もう1回出題'
 }
 
+function renderRelicStrip(state: GameState): void {
+  const showStrip = state.role === 'breaker' && state.phase === 'playing'
+  relicStripEl.hidden = !showStrip
+  adBannerSlotEl.hidden = progression.adFreeOwned || progression.proPassOwned
+  if (!showStrip) return
+
+  const nextTurn = state.history.length + 1
+  const prefix = isDailyMatch ? '[デイリー] ' : ''
+  if (visualPrefs.dealerId === 'valenti') {
+    dealerGimmickPillEl.textContent = `${prefix}${DEALER_PROFILES.valenti.gimmickLabel}`
+  } else if (visualPrefs.dealerId === 'aurelius') {
+    const noiseNext = nextTurn >= 2 && nextTurn % 2 === 0
+    dealerGimmickPillEl.textContent = noiseNext
+      ? `${prefix}次ターン: VHSノイズ（判定隠蔽）`
+      : `${prefix}偶数手ノイズ / 逆行無料+1`
+  } else {
+    const lucky = rollKainTacticalDie(nextTurn, state.config.colorCount, matchSalt)
+    const luckyCol = getPaletteColor(lucky)
+    dealerGimmickPillEl.textContent = `${prefix}幸運ダイス: ${luckyCol.name}（罠無効）`
+  }
+
+  chipBalanceLabelEl.textContent = `${progression.chips}C`
+
+  const today = getDailyDateKey()
+  const dailyDone = progression.dailyCompletedDates.includes(today)
+  btnDailyChallenge.textContent = dailyDone ? 'デイリー済' : isDailyMatch ? 'デイリー中' : 'デイリー'
+  btnDailyChallenge.classList.toggle('is-active', isDailyMatch)
+  btnDailyChallenge.classList.toggle('is-done', dailyDone)
+
+  const isPlaying = state.status === 'playing'
+  const btns = RELIC_IDS.map((id) => {
+    const def = RELIC_CATALOG[id]
+    const used = relicUsesThisMatch[id]
+    const freeLimit = getFreeRelicLimit(id)
+    const freeLeft = Math.max(0, freeLimit - used)
+
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'relic-btn'
+    btn.dataset.relicId = id
+    btn.title = `${def.name}: ${def.desc}`
+
+    const disabledByRule =
+      !isPlaying || (id === 'pocket_watch' && state.history.length === 0)
+    btn.disabled = disabledByRule
+
+    const top = document.createElement('span')
+    top.className = 'relic-btn-top'
+    const glyph = document.createElement('span')
+    glyph.className = 'relic-glyph'
+    glyph.textContent = def.glyph
+    const name = document.createElement('span')
+    name.className = 'relic-name'
+    name.textContent = def.shortName
+    top.appendChild(glyph)
+    top.appendChild(name)
+
+    const cost = document.createElement('span')
+    cost.className = 'relic-cost mono-text' + (freeLeft > 0 ? ' is-free' : '')
+    cost.textContent = freeLeft > 0 ? `無料×${freeLeft}` : `${def.chipCost}C`
+
+    btn.appendChild(top)
+    btn.appendChild(cost)
+    btn.addEventListener('click', () => activateRelic(id))
+    return btn
+  })
+  relicButtonsEl.replaceChildren(...btns)
+}
+
+function startDailyChallenge(): void {
+  stopAiAuto()
+  forcedMood = null
+  banterOverrideLine = `本日(${getDailyDateKey()})のデイリーチャレンジ開始！固定シードの心理戦、クリアで+60Cボーナスだ。`
+  lastInteractionAt = Date.now()
+  resetMatchMeta(true)
+  soundEngine.playButtonClick(visualPrefs.dealerId)
+  if (engine.getState().role !== 'breaker') {
+    engine.setRole('breaker', getDailyChallengeSeed())
+  } else {
+    engine.startNewGame(undefined, getDailyChallengeSeed())
+  }
+  closeShopModal()
+  closeSettingsModal()
+}
+
+function purchaseShopProduct(product: ShopProduct): void {
+  soundEngine.playRelicActivate()
+  if (product.id === 'ad_free') {
+    if (progression.adFreeOwned) return
+    progression = {
+      ...progression,
+      adFreeOwned: true,
+      chips: Math.min(999_999, progression.chips + 200),
+    }
+  } else if (product.id === 'pro_pass') {
+    if (progression.proPassOwned) return
+    progression = {
+      ...progression,
+      adFreeOwned: true,
+      proPassOwned: true,
+      chips: Math.min(999_999, progression.chips + 500),
+    }
+  } else if (product.id === 'chip_pack_s') {
+    progression = {
+      ...progression,
+      chips: Math.min(999_999, progression.chips + 300),
+      relicPacksPurchased: progression.relicPacksPurchased + 1,
+    }
+  } else if (product.id === 'chip_pack_l') {
+    progression = {
+      ...progression,
+      chips: Math.min(999_999, progression.chips + 1200),
+      relicPacksPurchased: progression.relicPacksPurchased + 1,
+    }
+  }
+  saveProgression(progression)
+  banterOverrideLine = `『${product.title}』を適用したぞ！（所持チップ: ${progression.chips}C）`
+  renderShopModal()
+  render(engine.getState(), false)
+}
+
+function renderShopModal(): void {
+  const today = getDailyDateKey()
+  const dailyDone = progression.dailyCompletedDates.includes(today)
+
+  const summaryWrap = document.createElement('div')
+  summaryWrap.className = 'shop-summary-grid'
+
+  const kpis: ReadonlyArray<readonly [string, string]> = [
+    ['所持チップ', `${progression.chips}C`],
+    ['通算勝利', `${progression.totalWins}勝`],
+    ['現在 / 最高連勝', `${progression.currentStreak} / ${progression.bestStreak}`],
+    ['本日のデイリー', dailyDone ? 'クリア済' : '未挑戦'],
+  ]
+  for (const [label, val] of kpis) {
+    const card = document.createElement('div')
+    card.className = 'kpi-card'
+    const l = document.createElement('span')
+    l.className = 'kpi-label'
+    l.textContent = label
+    const v = document.createElement('span')
+    v.className = 'kpi-value'
+    v.textContent = val
+    card.appendChild(l)
+    card.appendChild(v)
+    summaryWrap.appendChild(card)
+  }
+
+  const badgeRow = document.createElement('div')
+  badgeRow.className = 'shop-dealer-badges'
+  for (const dId of DEALER_IDS) {
+    const defeated = progression.defeatedDealers.includes(dId)
+    const pill = document.createElement('span')
+    pill.className = 'dealer-badge-pill' + (defeated ? ' is-cleared' : '')
+    pill.textContent = `${DEALER_PROFILES[dId].displayName}: ${defeated ? '撃破済' : '未撃破'}`
+    badgeRow.appendChild(pill)
+  }
+
+  shopProgressSummaryEl.replaceChildren(summaryWrap, badgeRow)
+  btnShopDaily.textContent = dailyDone
+    ? `本日(${today})のデイリーにもう一度挑む`
+    : `本日(${today})のデイリーに挑戦（+60C）`
+
+  const cards = SHOP_PRODUCTS.map((prod) => {
+    const owned =
+      (prod.id === 'ad_free' && progression.adFreeOwned) ||
+      (prod.id === 'pro_pass' && progression.proPassOwned)
+
+    const card = document.createElement('div')
+    card.className = 'shop-product-card' + (owned ? ' is-owned' : '')
+
+    const head = document.createElement('div')
+    head.className = 'shop-product-head'
+    const title = document.createElement('span')
+    title.className = 'shop-product-title'
+    title.textContent = prod.title
+    const badge = document.createElement('span')
+    badge.className = 'shop-product-badge'
+    badge.textContent = owned ? '解放済' : prod.badge
+    head.appendChild(title)
+    head.appendChild(badge)
+
+    const desc = document.createElement('p')
+    desc.className = 'shop-product-desc'
+    desc.textContent = prod.desc
+
+    const foot = document.createElement('div')
+    foot.className = 'shop-product-foot'
+    const price = document.createElement('span')
+    price.className = 'shop-product-price mono-text'
+    price.textContent = prod.priceLabel
+
+    const buyBtn = document.createElement('button')
+    buyBtn.type = 'button'
+    buyBtn.className = owned ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'
+    buyBtn.disabled = owned
+    buyBtn.textContent = owned ? '購入済み' : '解放（テスト購入）'
+    buyBtn.addEventListener('click', () => purchaseShopProduct(prod))
+
+    foot.appendChild(price)
+    foot.appendChild(buyBtn)
+    card.appendChild(head)
+    card.appendChild(desc)
+    card.appendChild(foot)
+    return card
+  })
+  shopProductListEl.replaceChildren(...cards)
+}
+
+function openShopModal(): void {
+  renderShopModal()
+  modalShop.hidden = false
+}
+
+function closeShopModal(): void {
+  modalShop.hidden = true
+}
+
 function render(state: GameState, triggerFlash = false): void {
   if (
     state.role !== 'maker' ||
@@ -1095,6 +1494,7 @@ function render(state: GameState, triggerFlash = false): void {
   renderRoleBar(state)
   renderStageAndProps(state, triggerFlash)
   renderSecretBar(state)
+  renderRelicStrip(state)
   renderHistory(state)
   renderMakerSetupView(state)
 
@@ -1510,9 +1910,30 @@ btnNewGame.addEventListener('click', () => {
   forcedMood = null
   banterOverrideLine = null
   lastInteractionAt = Date.now()
+  resetMatchMeta(false)
   soundEngine.playButtonClick(visualPrefs.dealerId)
   engine.startNewGame()
   closeSettingsModal()
+})
+
+// Wire Daily Challenge & Shop Modal
+btnDailyChallenge.addEventListener('click', () => startDailyChallenge())
+btnOpenShop.addEventListener('click', () => {
+  soundEngine.playButtonClick(visualPrefs.dealerId)
+  openShopModal()
+})
+btnShopDaily.addEventListener('click', () => startDailyChallenge())
+btnShopRestore.addEventListener('click', () => {
+  soundEngine.playButtonClick(visualPrefs.dealerId)
+  progression = loadProgression()
+  banterOverrideLine = '購入情報を同期したぞ（iOS版ではApp Store購入履歴を復元）。'
+  renderShopModal()
+  render(engine.getState(), false)
+})
+btnShopClose.addEventListener('click', closeShopModal)
+btnShopDone.addEventListener('click', closeShopModal)
+modalShop.addEventListener('click', (e) => {
+  if (e.target === modalShop) closeShopModal()
 })
 
 // Wire Maker setup
@@ -1636,6 +2057,7 @@ cfgTrapsInput.addEventListener('input', updateDraftFromControls)
 btnSettingsApply.addEventListener('click', () => {
   stopAiAuto()
   forcedMood = null
+  resetMatchMeta(false)
   engine.updateConfig(draftConfig)
   closeSettingsModal()
 })
@@ -1664,6 +2086,10 @@ btnStatsReset.addEventListener('click', () => {
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (!modalShop.hidden) {
+      closeShopModal()
+      return
+    }
     if (!modalGallery.hidden) {
       closeGalleryModal()
       return
@@ -1678,7 +2104,9 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
-  if (!modalGallery.hidden || !modalSettings.hidden || !modalStats.hidden) return
+  if (!modalShop.hidden || !modalGallery.hidden || !modalSettings.hidden || !modalStats.hidden) {
+    return
+  }
 
   const target = e.target as HTMLElement | null
   if (
@@ -1737,8 +2165,7 @@ window.addEventListener('keydown', (e) => {
     engine.selectSlot(Math.min(state.config.codeLength - 1, state.selectedSlot + 1))
   } else if (e.key === 'Enter') {
     e.preventDefault()
-    forcedMood = null
-    engine.submitGuess()
+    submitTurnWithAudio()
   } else if (e.key === 'Escape') {
     e.preventDefault()
     engine.clearCurrentGuess()
@@ -1750,6 +2177,7 @@ interface MastermindDebugApi {
   engine: MastermindEngine
   state: () => GameState
   stats: () => StatsStore
+  progression: () => ProgressionStore
   secret: () => readonly ColorId[]
   traps: () => readonly TrapCard[]
   dealer: () => DealerReaction | null
@@ -1764,6 +2192,10 @@ interface MastermindDebugApi {
   getPalette: () => { mode: PaletteMode; active: StagePaletteId }
   previewMood: (mood: DealerMood | null) => DealerReaction | null
   newGame: (config?: Partial<GameConfig>, seed?: number) => GameState
+  startDaily: () => GameState
+  useRelic: (id: RelicId) => boolean
+  openShop: () => void
+  closeShop: () => void
   setAssist: (assist: Partial<AssistSettings>) => GameState
   setRole: (role: GameRole, seed?: number) => GameState
   setAiLevel: (level: AiLevel) => GameState
@@ -1786,6 +2218,7 @@ window.__mastermind = {
   engine,
   state: () => engine.getState(),
   stats: () => engine.getStats(),
+  progression: () => progression,
   secret: () => engine.getSecret(),
   traps: () => engine.getTraps(),
   dealer: () => lastDealerReaction,
@@ -1814,11 +2247,20 @@ window.__mastermind = {
   },
   newGame: (config, seed) => {
     forcedMood = null
+    resetMatchMeta(false)
     return engine.startNewGame(config, seed)
   },
+  startDaily: () => {
+    startDailyChallenge()
+    return engine.getState()
+  },
+  useRelic: (id) => activateRelic(id),
+  openShop: () => openShopModal(),
+  closeShop: () => closeShopModal(),
   setAssist: (assist) => engine.updateAssist(assist),
   setRole: (role, seed) => {
     forcedMood = null
+    resetMatchMeta(false)
     return engine.setRole(role, seed)
   },
   setAiLevel: (level) => engine.setAiLevel(level),

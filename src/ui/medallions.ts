@@ -6,7 +6,7 @@ export const COIN_FACE_STYLES: readonly CoinFaceStyle[] = ['number', 'soul', 'ma
 
 export const COIN_FACE_LABELS: Readonly<Record<CoinFaceStyle, string>> = {
   number: '数字',
-  soul: '魂の顔',
+  soul: '仮面',
   mark: 'マーク',
   pattern: '装飾柄',
 }

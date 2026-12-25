@@ -82,6 +82,7 @@ export class MastermindEngine {
   private status: GameStatus = 'playing'
   private hintsUsed = 0
   private revealedPositions: Record<number, ColorId> = {}
+  private relicEliminatedColors: ColorId[] = []
   private lastHint: HintResult | null = null
   private cachedOptimalHint: HintResult | null = null
   private cachedOptimalHintTurn = -1
@@ -162,6 +163,7 @@ export class MastermindEngine {
     this.status = 'playing'
     this.hintsUsed = 0
     this.revealedPositions = {}
+    this.relicEliminatedColors = []
     this.lastHint = null
     this.cachedOptimalHint = null
     this.cachedOptimalHintTurn = -1
@@ -277,10 +279,20 @@ export class MastermindEngine {
     readonly eliminatedColors: readonly ColorId[]
     readonly eliminatedForSlot: readonly ColorId[]
   } {
-    if (this.role !== 'breaker' || this.status !== 'playing' || this.history.length === 0) {
+    if (this.role !== 'breaker' || this.status !== 'playing') {
       return { eliminatedColors: [], eliminatedForSlot: [] }
     }
-    return this.tracker.getLogicalElimination(slotIndex)
+    const base =
+      this.history.length > 0
+        ? this.tracker.getLogicalElimination(slotIndex)
+        : { eliminatedColors: [], eliminatedForSlot: [] }
+    if (this.relicEliminatedColors.length === 0) return base
+    const mergedGlobal = Array.from(
+      new Set([...base.eliminatedColors, ...this.relicEliminatedColors]),
+    ).sort((a, b) => a - b)
+    const globalSet = new Set(mergedGlobal)
+    const filteredSlot = base.eliminatedForSlot.filter((c) => !globalSet.has(c))
+    return { eliminatedColors: mergedGlobal, eliminatedForSlot: filteredSlot }
   }
 
   getSecret(): readonly ColorId[] {
@@ -492,7 +504,10 @@ export class MastermindEngine {
     return true
   }
 
-  submitGuess(explicitGuess?: readonly ColorId[]): GuessEntry | null {
+  submitGuess(
+    explicitGuess?: readonly ColorId[],
+    options?: { readonly shieldTraps?: boolean; readonly obscureFeedback?: boolean },
+  ): GuessEntry | null {
     if (this.role !== 'breaker' || this.phase !== 'playing' || this.status !== 'playing') {
       return null
     }
@@ -511,7 +526,22 @@ export class MastermindEngine {
     const guess = targetGuess.map((c) => c as ColorId)
     const turn = this.history.length + 1
     const feedback = this.evaluator(this.secret, guess)
-    const trapRes = resolveTrapsForGuess(this.traps, guess, turn, this.config)
+    const trapRes = options?.shieldTraps
+      ? {
+          updatedTraps: this.traps,
+          triggeredEvents: [],
+          extraCost: 0,
+          feedbackVisibility: 'normal' as const,
+          nextLockedColors: [],
+          excludedCells: [],
+        }
+      : resolveTrapsForGuess(this.traps, guess, turn, this.config)
+
+    const isWinningGuess = feedback.hits === this.config.codeLength
+    const effectiveVisibility =
+      !isWinningGuess && options?.obscureFeedback && trapRes.feedbackVisibility === 'normal'
+        ? ('blur_total' as const)
+        : trapRes.feedbackVisibility
 
     this.traps = [...trapRes.updatedTraps]
     this.lastTriggeredTraps = [...trapRes.triggeredEvents]
@@ -522,7 +552,7 @@ export class MastermindEngine {
     this.lockedColors = [...trapRes.nextLockedColors]
 
     const candStats = this.tracker.applyGuess(guess, feedback, {
-      visibility: trapRes.feedbackVisibility,
+      visibility: effectiveVisibility,
       excludedCells: trapRes.excludedCells,
     })
 
@@ -530,7 +560,7 @@ export class MastermindEngine {
       turn,
       guess,
       feedback,
-      feedbackVisibility: trapRes.feedbackVisibility,
+      feedbackVisibility: effectiveVisibility,
       attemptCost,
       triggeredTraps: [...trapRes.triggeredEvents],
       remainingAfter: candStats.remaining,
@@ -542,7 +572,7 @@ export class MastermindEngine {
     this.cachedOptimalHintTurn = -1
     this.lastError = null
 
-    if (feedback.hits === this.config.codeLength) {
+    if (isWinningGuess) {
       this.status = 'won'
       this.lockedColors = []
       this.currentGuess = [...guess]
@@ -559,6 +589,124 @@ export class MastermindEngine {
 
     this.emit()
     return entry
+  }
+
+  /**
+   * Relic 1 (真眼のモノクル): Reveals one unrevealed secret slot and places its color on the tabletop.
+   */
+  useRelicMonocle(): { readonly slotIndex: number; readonly color: ColorId } | null {
+    if (this.role !== 'breaker' || this.phase !== 'playing' || this.status !== 'playing') {
+      return null
+    }
+    const hint = createRevealHint(
+      this.secret,
+      this.revealedPositions,
+      this.config,
+      this.tracker,
+    )
+    if (!hint || hint.kind !== 'reveal-position') return null
+    this.revealedPositions = {
+      ...this.revealedPositions,
+      [hint.index]: hint.color,
+    }
+    this.currentGuess[hint.index] = hint.color
+    const nextEmpty = this.currentGuess.findIndex((c) => c === null)
+    if (nextEmpty !== -1) this.selectedSlot = nextEmpty
+    this.lastError = null
+    this.emit()
+    return { slotIndex: hint.index, color: hint.color }
+  }
+
+  /**
+   * Relic 2 (刻戻しの懐中時計): Rewinds the last submitted turn without attempt cost and undoes traps triggered on that turn.
+   */
+  useRelicPocketWatch(): boolean {
+    if (
+      this.role !== 'breaker' ||
+      this.phase !== 'playing' ||
+      this.status !== 'playing' ||
+      this.history.length === 0
+    ) {
+      return false
+    }
+    const popped = this.history.pop()!
+    this.attemptsUsed = Math.max(0, this.attemptsUsed - popped.attemptCost)
+    this.penaltyAttempts = Math.max(0, this.penaltyAttempts - Math.max(0, popped.attemptCost - 1))
+    this.lockedColors = []
+    this.lastTriggeredTraps = []
+    this.traps = this.traps.map((t) =>
+      t.triggeredTurn === popped.turn ? { ...t, triggered: false, triggeredTurn: null } : t,
+    )
+
+    // Rebuild CandidateTracker cleanly from remaining history
+    this.tracker = new CandidateTracker(this.config, this.evaluator)
+    for (const h of this.history) {
+      this.tracker.applyGuess(h.guess, h.feedback, {
+        visibility: h.feedbackVisibility,
+        excludedCells: h.triggeredTraps.map((ev) => ({
+          slotIndex: ev.slotIndex,
+          colorId: ev.colorId,
+        })),
+      })
+    }
+
+    this.currentGuess = [...popped.guess]
+    this.selectedSlot = 0
+    this.cachedOptimalHint = null
+    this.cachedOptimalHintTurn = -1
+    this.lastError = null
+    this.emit()
+    return true
+  }
+
+  /**
+   * Relic 3 (星読みの羅針盤): Identifies up to `maxCount` colors not present in the secret and marks them eliminated.
+   */
+  useRelicCompass(maxCount = 2): readonly ColorId[] {
+    if (this.role !== 'breaker' || this.phase !== 'playing' || this.status !== 'playing') {
+      return []
+    }
+    const secretSet = new Set(this.secret)
+    const alreadyElim = new Set(this.getLogicalElimination(this.selectedSlot).eliminatedColors)
+    const candidates: ColorId[] = []
+    for (let c = 0; c < this.config.colorCount; c++) {
+      if (!secretSet.has(c) && !alreadyElim.has(c)) {
+        candidates.push(c)
+      }
+    }
+    if (candidates.length === 0) return []
+    const picked = candidates.slice(0, maxCount)
+    this.relicEliminatedColors = Array.from(new Set([...this.relicEliminatedColors, ...picked]))
+    this.lastError = null
+    this.emit()
+    return picked
+  }
+
+  /**
+   * Relic 4 (破邪の天秤): Disarms one untriggered trap safely and restores +1 remaining attempt.
+   */
+  useRelicScales(): { readonly disarmedTrap: TrapCard | null; readonly restoredAttempt: boolean } | null {
+    if (this.role !== 'breaker' || this.phase !== 'playing' || this.status !== 'playing') {
+      return null
+    }
+    let disarmedTrap: TrapCard | null = null
+    this.traps = this.traps.map((t) => {
+      if (!disarmedTrap && !t.triggered) {
+        disarmedTrap = { ...t, triggered: true, triggeredTurn: this.history.length }
+        return disarmedTrap
+      }
+      return t
+    })
+    const restoredAttempt = this.attemptsUsed > 0
+    if (restoredAttempt) {
+      this.attemptsUsed = Math.max(0, this.attemptsUsed - 1)
+    } else {
+      // If used on turn 0, grant +1 maxAttempts for this round
+      this.config = { ...this.config, maxAttempts: Math.min(15, this.config.maxAttempts + 1) }
+    }
+    this.lastError = null
+    this.emit()
+    return { disarmedTrap, restoredAttempt: true }
   }
 
   requestOptimalHint(): HintResult | null {

@@ -266,6 +266,17 @@ export class GameSoundEngine {
     this.tone(311, 'sawtooth', 0.24, 0.08, now + 0.05, 0, 155)
   }
 
+  public playRelicActivate(): void {
+    if (!this.seEnabled) return
+    this.unlock()
+    if (!this.ctx) return
+    const now = this.ctx.currentTime
+    const arp = [587, 740, 880, 1175, 1480]
+    arp.forEach((hz, idx) => {
+      this.tone(hz, 'sine', 0.16, 0.085, now + idx * 0.04)
+    })
+  }
+
   public playVictory(): void {
     if (!this.seEnabled) return
     this.unlock()
