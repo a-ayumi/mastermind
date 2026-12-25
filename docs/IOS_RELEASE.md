@@ -36,8 +36,13 @@ Xcode が開いたら：
 
 ※ 審査時は **「購入を復元（Restore Purchases）」** ボタン（ショップ画面に配置済み）が必須です。本番リリース前に RevenueCat (`@revenuecat/purchases-capacitor`) または StoreKit 2 プラグインを `purchaseShopProduct` / `btnShopRestore` に接続してください。
 
-### C. アプリアイコンの配置
-`public/icons/icon-512.png`（または 1024×1024 PNG）を Xcode の `ios/App/App/Assets.xcassets/AppIcon.appiconset` に設定してください。
+### C. 設定済みアセット＆App Store 必須ファイル（作業不要）
+- **アプリアイコン**: `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png`（1024×1024 RGB・透過なし）にオリジナルコインアイコンを設定済み
+- **スプラッシュ画面**: `ios/App/App/Assets.xcassets/Splash.imageset/splash-2732x2732*.png` にダーク＋金枠コインエンブレムを設定済み
+- **Privacy Manifest**: `ios/App/App/PrivacyInfo.xcprivacy`（UserDefaults / ATT / AdMob 申告）を配置済み（※Xcode のターゲット「Copy Bundle Resources」に含まれているか念のため確認してください）
+- **App Store Connect 登録用 URL（GitHub Pages 配信済み）**:
+  - プライバシーポリシー URL: `https://a-ayumi.github.io/mastermind/privacy.html`
+  - サポート URL: `https://a-ayumi.github.io/mastermind/support.html`
 
 ## 3. TestFlight へのアップロード手順
 

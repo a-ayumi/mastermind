@@ -76,6 +76,8 @@ import {
   hapticTrap,
   hapticVictory,
   initNativeAds,
+  purchaseNativeProduct,
+  restoreNativePurchases,
   syncAdBannerVisibility,
 } from './native/iosBridge.ts'
 
@@ -1361,17 +1363,26 @@ function startDailyChallenge(): void {
   closeSettingsModal()
 }
 
-function purchaseShopProduct(product: ShopProduct): void {
+async function purchaseShopProduct(product: ShopProduct): Promise<void> {
+  if (product.id === 'ad_free' && progression.adFreeOwned) return
+  if (product.id === 'pro_pass' && progression.proPassOwned) return
+
+  const res = await purchaseNativeProduct(product.iosProductId)
+  if (!res.ok) {
+    banterOverrideLine = `購入処理が中断されたようだ…（${res.error ?? 'キャンセル'}）`
+    render(engine.getState(), false)
+    return
+  }
+
   soundEngine.playRelicActivate()
+  void hapticVictory()
   if (product.id === 'ad_free') {
-    if (progression.adFreeOwned) return
     progression = {
       ...progression,
       adFreeOwned: true,
       chips: Math.min(999_999, progression.chips + 200),
     }
   } else if (product.id === 'pro_pass') {
-    if (progression.proPassOwned) return
     progression = {
       ...progression,
       adFreeOwned: true,
@@ -1945,10 +1956,29 @@ btnOpenShop.addEventListener('click', () => {
 btnShopDaily.addEventListener('click', () => startDailyChallenge())
 btnShopRestore.addEventListener('click', () => {
   soundEngine.playButtonClick(visualPrefs.dealerId)
-  progression = loadProgression()
-  banterOverrideLine = '購入情報を同期したぞ（iOS版ではApp Store購入履歴を復元）。'
-  renderShopModal()
-  render(engine.getState(), false)
+  void hapticButton()
+  void (async () => {
+    const res = await restoreNativePurchases()
+    progression = loadProgression()
+    if (res.ok && res.restoredProductIds && res.restoredProductIds.length > 0) {
+      const hasAdFree = res.restoredProductIds.includes('com.codegambit.app.adfree')
+      const hasProPass = res.restoredProductIds.includes('com.codegambit.app.propass')
+      if (hasAdFree || hasProPass) {
+        progression = {
+          ...progression,
+          adFreeOwned: progression.adFreeOwned || hasAdFree || hasProPass,
+          proPassOwned: progression.proPassOwned || hasProPass,
+        }
+        saveProgression(progression)
+      }
+    }
+    void syncAdBannerVisibility(progression.adFreeOwned || progression.proPassOwned)
+    banterOverrideLine = res.ok
+      ? '購入情報を復元・同期したぞ！'
+      : `購入の復元に失敗したようだ…（${res.error ?? '通信エラー'}）`
+    renderShopModal()
+    render(engine.getState(), false)
+  })()
 })
 btnShopClose.addEventListener('click', closeShopModal)
 btnShopDone.addEventListener('click', closeShopModal)

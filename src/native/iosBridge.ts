@@ -149,3 +149,62 @@ export async function syncAdBannerVisibility(adFreeOwned: boolean): Promise<void
     // Ignore banner errors in offline/simulator environments
   }
 }
+
+export interface NativePurchaseResult {
+  readonly ok: boolean
+  readonly mode: 'native' | 'web_preview'
+  readonly restoredProductIds?: readonly string[]
+  readonly error?: string
+}
+
+interface NativeIapAdapter {
+  purchase?: (productId: string) => Promise<{ ok: boolean; error?: string }>
+  restore?: () => Promise<{ ok: boolean; productIds: string[]; error?: string }>
+}
+
+function getNativeIapAdapter(): NativeIapAdapter | null {
+  const w = window as unknown as { __codeGambitIap?: NativeIapAdapter }
+  return w.__codeGambitIap ?? null
+}
+
+/**
+ * Executes an In-App Purchase via native StoreKit/RevenueCat adapter when present on iOS,
+ * or falls back cleanly to Web preview mode on browser / TestFlight sandbox without IAP plugin.
+ */
+export async function purchaseNativeProduct(iosProductId: string): Promise<NativePurchaseResult> {
+  if (isNativePlatform()) {
+    const adapter = getNativeIapAdapter()
+    if (adapter?.purchase) {
+      try {
+        const res = await adapter.purchase(iosProductId)
+        return { ok: res.ok, mode: 'native', error: res.error }
+      } catch (err) {
+        return { ok: false, mode: 'native', error: String(err) }
+      }
+    }
+  }
+  return { ok: true, mode: 'web_preview' }
+}
+
+/**
+ * Restores previous non-consumable App Store purchases (required by Apple App Review 3.1.1).
+ */
+export async function restoreNativePurchases(): Promise<NativePurchaseResult> {
+  if (isNativePlatform()) {
+    const adapter = getNativeIapAdapter()
+    if (adapter?.restore) {
+      try {
+        const res = await adapter.restore()
+        return {
+          ok: res.ok,
+          mode: 'native',
+          restoredProductIds: res.productIds,
+          error: res.error,
+        }
+      } catch (err) {
+        return { ok: false, mode: 'native', error: String(err) }
+      }
+    }
+  }
+  return { ok: true, mode: 'web_preview', restoredProductIds: [] }
+}

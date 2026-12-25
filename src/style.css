@@ -96,8 +96,25 @@ label,
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 4px 6px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: calc(4px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px))
+    calc(8px + env(safe-area-inset-bottom, 0px)) calc(6px + env(safe-area-inset-left, 0px));
   gap: 8px;
+}
+
+.settings-legal-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 8px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.settings-legal-links a {
+  color: var(--ui-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Retro Beveled Buttons */
@@ -1164,6 +1181,7 @@ label,
   display: flex;
   flex-direction: column;
   background: var(--ui-panel);
+  color: var(--ui-text);
   border: 3px solid var(--ink);
   box-shadow:
     inset 0 0 0 2px var(--ui-border),
